@@ -948,6 +948,102 @@ int main(int argc, char** argv) {
     }
   }
 
+  // LaneB: resource priority + auto-gen mip filter are per-object stores.
+  // res_SetPriority/GetPriority (resource vtbl 7/8, shared by every resource
+  // type) and the base-texture auto-gen filter pair (texture vtbl 14/15) must
+  // hold per-object state with spec defaults (priority 0; filter
+  // D3DTEXF_LINEAR), and SetAutoGenFilterType must honour the HRESULT
+  // contract (D3D_OK, or D3DERR_INVALIDCALL for D3DTEXF_NONE / non-enum).
+  {
+    typedef void*(TRT_GUEST_ABI * d3d9_create_fn)(u32);
+    auto create9 = (d3d9_create_fn)trt_resolve_module(nullptr, "d3d9.dll",
+                                                      "Direct3DCreate9", 0);
+    void* d3d = create9 ? create9(32) : nullptr;
+    void* dev = nullptr;
+    if (d3d) {
+      void** vt = *(void***)d3d;
+      typedef int(TRT_GUEST_ABI * create_dev_fn)(void*, u32, u32, void*, u32,
+                                                 void*, void**);
+      u32 pp[16] = {800, 600, 21, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0};
+      ((create_dev_fn)vt[16])(d3d, 0, 1, nullptr, 0x40, pp, &dev);
+    }
+    CHECK(dev != nullptr, "LaneB: priority/autogen test device created");
+    if (dev) {
+      void** dvt = *(void***)dev;
+      typedef int(TRT_GUEST_ABI * ctex_fn)(void*, u32, u32, u32, u32, u32, u32,
+                                           void**, void*);
+      typedef int(TRT_GUEST_ABI * cvb_fn)(void*, u32, u32, u32, u32, void**, void*);
+      typedef u32(TRT_GUEST_ABI * setpri_fn)(void*, u32);
+      typedef u32(TRT_GUEST_ABI * getpri_fn)(void*);
+      typedef u32(TRT_GUEST_ABI * setagf_fn)(void*, u32);
+      typedef u32(TRT_GUEST_ABI * getagf_fn)(void*);
+      typedef void(TRT_GUEST_ABI * genmip_fn)(void*);
+      typedef u32(TRT_GUEST_ABI * rel_fn)(void*);
+      void* tex = nullptr;
+      void* vb = nullptr;
+      // MANAGED pool (1): real D3D9 priority semantics centre on managed
+      // resources; the bridge accepts any pool (it does not model pools).
+      ((ctex_fn)dvt[23])(dev, 4, 4, 1, 0, 21, 1, &tex, nullptr);
+      ((cvb_fn)dvt[26])(dev, 16, 0, 0x42, 1, &vb, nullptr);
+      CHECK(tex != nullptr && vb != nullptr,
+            "LaneB: priority/autogen texture + vertex buffer created");
+      if (tex && vb) {
+        void** tvt = *(void***)tex;
+        void** bvt = *(void***)vb;
+        // Priority (resource slots 7/8): default 0; Set returns previous.
+        CHECK(((getpri_fn)tvt[8])(tex) == 0,
+              "LaneB: texture GetPriority defaults to 0");
+        CHECK(((setpri_fn)tvt[7])(tex, 7) == 0,
+              "LaneB: texture SetPriority(7) returns previous 0");
+        CHECK(((getpri_fn)tvt[8])(tex) == 7,
+              "LaneB: texture GetPriority == 7 after Set");
+        CHECK(((setpri_fn)tvt[7])(tex, 3) == 7,
+              "LaneB: texture SetPriority(3) returns previous 7");
+        CHECK(((getpri_fn)tvt[8])(tex) == 3,
+              "LaneB: texture GetPriority == 3");
+        // Same store on a vertex buffer; state is per-object.
+        CHECK(((getpri_fn)bvt[8])(vb) == 0,
+              "LaneB: vertex buffer GetPriority defaults to 0");
+        CHECK(((setpri_fn)bvt[7])(vb, 9) == 0,
+              "LaneB: vertex buffer SetPriority(9) returns previous 0");
+        CHECK(((getpri_fn)bvt[8])(vb) == 9 &&
+                  ((getpri_fn)tvt[8])(tex) == 3,
+              "LaneB: priority stores are per-object (vb 9, tex still 3)");
+        // Auto-gen mip filter (base-texture slots 14/15): default LINEAR(2);
+        // Set returns an HRESULT (D3D_OK), not the previous value.
+        CHECK(((getagf_fn)tvt[15])(tex) == 2,
+              "LaneB: GetAutoGenFilterType defaults to D3DTEXF_LINEAR(2)");
+        CHECK(((setagf_fn)tvt[14])(tex, 1) == 0,
+              "LaneB: SetAutoGenFilterType(POINT=1) returns D3D_OK");
+        CHECK(((getagf_fn)tvt[15])(tex) == 1,
+              "LaneB: GetAutoGenFilterType == 1 after Set");
+        CHECK(((setagf_fn)tvt[14])(tex, 3) == 0,
+              "LaneB: SetAutoGenFilterType(ANISOTROPIC=3) returns D3D_OK");
+        CHECK(((getagf_fn)tvt[15])(tex) == 3,
+              "LaneB: GetAutoGenFilterType == 3");
+        // D3DTEXF_NONE and non-enum values fail D3DERR_INVALIDCALL and
+        // leave the stored filter untouched.
+        CHECK(((setagf_fn)tvt[14])(tex, 0) == 0x8876086Cu,
+              "LaneB: SetAutoGenFilterType rejects D3DTEXF_NONE");
+        CHECK(((setagf_fn)tvt[14])(tex, 9) == 0x8876086Cu,
+              "LaneB: SetAutoGenFilterType rejects non-enum 9");
+        CHECK(((getagf_fn)tvt[15])(tex) == 3,
+              "LaneB: rejected filters leave stored value 3");
+        // GenerateMipSubLevels: honest no-op (no autogen mip model, no mip
+        // pixel store -- see bridge_d3d9.cpp audit); must not disturb state.
+        ((genmip_fn)tvt[16])(tex);
+        CHECK(((getagf_fn)tvt[15])(tex) == 3,
+              "LaneB: GenerateMipSubLevels no-op leaves filter store intact");
+        ((rel_fn)tvt[2])(tex);
+        ((rel_fn)bvt[2])(vb);
+      } else {
+        if (tex) ((rel_fn)(*(void***)tex)[2])(tex);
+        if (vb) ((rel_fn)(*(void***)vb)[2])(vb);
+      }
+    }
+    if (dev) ((u32(TRT_GUEST_ABI*)(void*))(*(void***)dev)[2])(dev);
+  }
+
   free(file);
   if (failures == 0) {
     printf("RESULT: ALL PASS\n");
