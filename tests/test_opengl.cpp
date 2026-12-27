@@ -131,6 +131,8 @@ struct gl_obs {
   u32 last_upload_x = 0, last_upload_y = 0;
   u32 last_upload_w = 0, last_upload_h = 0;
   int fbo_syncs = 0;
+  int read_px_calls = 0;
+  u32 last_read_fbo = 0;
   int draws = 0;
   u32 last_prim = 0;
   u32 last_count = 0;
@@ -270,7 +272,9 @@ int main(int argc, char** argv) {
   hk.sync_fbo = &ob_sync_fbo;
   static u8 blit_bytes[12]{};
   static int writes = 0;
-  hk.read_pixels = [](u32, int x, int y, int w, int h, void* pixels, void*) {
+  hk.read_pixels = [](u32 fbo, int x, int y, int w, int h, void* pixels, void*) {
+    g_obs.read_px_calls++;
+    g_obs.last_read_fbo = fbo;
     if (x != 7 || y != 5 || w != 2 || h != 1) return false;
     const u8 pair[]{10,20,30,255, 90,80,70,255};
     memcpy(pixels, pair, sizeof(pair));
@@ -1474,6 +1478,60 @@ int main(int argc, char** argv) {
         CHECK(get_err() == 0x502,
               "compressed sub-image format mismatch -> GL_INVALID_OPERATION");
         trt_gl_set_hooks(&hk);  // restore caps-less hooks
+      }
+    }
+
+    // glReadPixels: RGBA/UBYTE framebuffer readback through the host hook,
+    // with the bridge's validation (RGB-caller guard, size cap, silent
+    // zero-size, read-FBO propagation).
+    {
+      using p_read = void(TRT_GUEST_ABI*)(int, int, int, int, u32, u32, void*);
+      using p_geterr = u32(TRT_GUEST_ABI*)(void);
+      using p_genf = void(TRT_GUEST_ABI*)(int, u32*);
+      using p_bindf = void(TRT_GUEST_ABI*)(u32, u32);
+      auto read_px = (p_read)resolve_gl("opengl32.dll", "glReadPixels");
+      auto get_err = (p_geterr)resolve_gl("opengl32.dll", "glGetError");
+      auto gen_fbs = (p_genf)gpa("glGenFramebuffers");
+      auto bind_fb = (p_bindf)gpa("glBindFramebuffer");
+      CHECK(read_px && get_err && gen_fbs && bind_fb,
+            "glReadPixels readback entry points resolve");
+      if (read_px && get_err && gen_fbs && bind_fb) {
+        (void)get_err();
+        u8 buf[8] = {1,1,1,1,1,1,1,1};
+        const int calls0 = g_obs.read_px_calls;
+        read_px(7, 5, 2, 1, 0x1908u, 0x1401u, buf);
+        CHECK(get_err() == 0, "glReadPixels RGBA/UNSIGNED_BYTE accepted");
+        const u8 expect[8] = {10,20,30,255, 90,80,70,255};
+        CHECK(g_obs.read_px_calls == calls0 + 1 &&
+                  !memcmp(buf, expect, sizeof(expect)),
+              "glReadPixels delivered the hook's pixels to the caller");
+        u32 fb = 0;
+        gen_fbs(1, &fb);
+        bind_fb(0x8D40u, fb);
+        read_px(7, 5, 2, 1, 0x1908u, 0x1401u, buf);
+        CHECK(get_err() == 0 && g_obs.last_read_fbo == fb,
+              "glReadPixels passes the bound read FBO to the hook");
+        bind_fb(0x8D40u, 0);
+        buf[0] = 0x77;
+        read_px(7, 5, 2, 1, 0x1907u, 0x1401u, buf);
+        CHECK(get_err() == 0x502 && g_obs.read_px_calls == calls0 + 2 &&
+                  buf[0] == 0x77,
+              "glReadPixels rejects RGB before touching the caller");
+        read_px(7, 5, 2, 1, 0x1908u, 0x1403u, buf);
+        CHECK(get_err() == 0x502, "glReadPixels rejects non-UBYTE types");
+        read_px(7, 5, 2, 1, 0x1908u, 0x1401u, nullptr);
+        CHECK(get_err() == 0x502, "glReadPixels rejects NULL pixels");
+        read_px(7, 5, -1, 1, 0x1908u, 0x1401u, buf);
+        CHECK(get_err() == 0x501,
+              "glReadPixels negative width -> GL_INVALID_VALUE");
+        read_px(0, 0, 8192, 4096, 0x1908u, 0x1401u, buf);
+        CHECK(get_err() == 0x502, "glReadPixels refuses > 16M-pixel reads");
+        CHECK(g_obs.read_px_calls == calls0 + 2,
+              "rejected reads never reach the host hook");
+        u8 zero[4] = {9,9,9,9};
+        read_px(7, 5, 0, 1, 0x1908u, 0x1401u, zero);
+        CHECK(get_err() == 0 && zero[0] == 9 && g_obs.read_px_calls == calls0 + 2,
+              "glReadPixels zero-width is a silent no-op");
       }
     }
     mkcur(nullptr, nullptr);
