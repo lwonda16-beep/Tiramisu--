@@ -898,8 +898,9 @@ int main(int argc, char** argv) {
         }
       }
 
-      // D3D9 texture LOD: stored per texture, previous-value return, clamp
-      // to the last mip level; levels=0 expands to the full mip chain.
+      // D3D9 texture LOD: stored per texture on managed textures,
+      // previous-value return, clamp to the last mip level; levels=0
+      // expands to the full mip chain; non-managed textures no-op.
       {
         typedef int(TRT_GUEST_ABI * ctex_fn)(void*, u32, u32, u32, u32, u32, u32, void**, void*);
         typedef u32(TRT_GUEST_ABI * setlod_fn)(void*, u32);
@@ -939,6 +940,19 @@ int main(int argc, char** argv) {
           CHECK(((getlod_fn)tv[12])(t1) == 2,
                 "LaneB: SetLOD(99) clamps to 2 on a 3-level texture");
           ((rellod_fn)(*(void***)t1)[2])(t1);
+        }
+        void* t2 = nullptr;
+        ((ctex_fn)dvt[23])(dev, 32, 32, 0, 0, 21, 0, &t2, nullptr);
+        CHECK(t2 != nullptr, "LaneB: D3DPOOL_DEFAULT texture created");
+        if (t2) {
+          void** tv = *(void***)t2;
+          CHECK(((setlod_fn)tv[11])(t2, 3) == 0 &&
+                    ((getlod_fn)tv[12])(t2) == 0,
+                "LaneB: SetLOD on a non-managed texture is a no-op (prev 0)");
+          CHECK(((setlod_fn)tv[11])(t2, 5) == 0 &&
+                    ((getlod_fn)tv[12])(t2) == 0,
+                "LaneB: non-managed LOD stays 0 after a second SetLOD");
+          ((rellod_fn)(*(void***)t2)[2])(t2);
         }
       }
     }
