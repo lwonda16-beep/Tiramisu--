@@ -664,6 +664,71 @@ all verified offline; gate rc=0, 42× ALL PASS, corpus 8/8 load, 5/5 run-depth):
   regressions test_game_boot/test_d3d12/test_wave2/test_d3d ALL PASS;
   RACCOIN `1 booted, 0 failed` (log `/tmp/opencode/raccoin-tri.log`).
 
+### 2026-12-21 — D3D sweep measured (b13-t6)
+
+Measured 2026-12-21 ~00:30 UTC on the Skye build host, `~/tiramisu` @
+`35c2c75` (dirty=1, untracked `tiramisu-swarm/` only), under
+`flock -w 1800 /tmp/tiramisu-build.lock`. `libtrt.a` rebuilt from current
+sources (precompile 211.97 s), then every test rebuilt with
+`clang++ 19 -std=c++20 -O2 -Wall -no-pie` and run with its guest PE.
+Logs: `~/b13t6-results/{sweep.log,run_<test>.log,summary.txt}`.
+`test_d3d12` segfaults at this commit (b13-t0 fixing the `queue_exec_lists`
+sentinel deref) — this row is pre-fix; b13-t4 re-run is post-fix.
+
+| suite | build s | run s | rc | pass/fail | result |
+|---|---|---|---|---|---|
+| d3d12 | 0.53 | 0.02 | 139 | 0/0 (SIGSEGV before first check) | FAIL |
+| d3d12_rootsig | 0.57 | 0.03 | 0 | 37/0 | PASS |
+| d3d12_desc | 0.81 | 0.02 | 0 | 78 checks / 0 failures | PASS |
+| d3d12_triangle | 2.14 | 0.04 | 0 | 3/0 | PASS |
+| d3d9 | 0.73 | 0.06 | 0 | 40/0 | PASS |
+| d3d8 | 0.66 | 0.05 | 0 | 24/0 | PASS |
+| d3d | 1.02 | 0.06 | 0 | 79/0 | PASS |
+| d3dx | 0.63 | 0.03 | 0 | 21/0 | PASS |
+| d3dx9 | 0.56 | 0.04 | 0 | 14/0 | PASS |
+| ddraw | 0.57 | 0.05 | 0 | 15/0 | PASS |
+| wave2 | 4.49 | 0.10 | 0 | 128/0 | PASS |
+| d3dx8 | — | — | — | — | GAP: no test/def/guest, no build-test.sh entry |
+
+10/11 runnable suites green, 0 FAIL; `d3d12` is the only crash (rc 139, empty
+log, no checks printed), not an assertion failure. `d3d12_desc` prints
+`checks=N failures=0`, so its count comes from its own summary line.
+
+**d3dx8 gap:** no `tests/test_d3dx8.cpp`, `src/guest/d3dx8.def` or
+`src/guest/guest_d3dx8.c` anywhere, and no d3dx8 section in
+`tools/build-test.sh` — unrunnable, not failing. Scaffold in flight in
+b13-t1; re-run this row when it lands. Any d3dx8 "pass" before then would be
+fabricated.
+
+**Silent stubs (14, all unlogged at this commit).** `dev_unimpl`
+(`bridge_d3d12.cpp:3958`, `return k_e_notimpl;`) backs device vtbl slots
+30 `CreateReservedResource`, 31 `CreateSharedHandle`, 32 `OpenSharedHandle`,
+33 `OpenSharedHandleByName`, 44 `CreatePipelineLibrary`,
+48 `OpenExistingHeapFromAddress`, 49 `OpenExistingHeapFromFileMapping`,
+52 `CreateProtectedResourceSession`, 55 `CreateReservedResource1` — one marker
+at 3958 names all nine. `df_exp` (:4241) and
+`trt_D3D12EnableExperimentalFeatures` (:4529-4533, no hook set) each return
+`E_NOTIMPL` silently, as do the three `D3D12Core*` exports
+(`D3D12CoreCreateLayeredDevice`/`GetLayeredDeviceSize`/`RegisterLayers` →
+`trt_D3D12Core_unimpl`, :4535).
+
+**Unlogged NOTIMPL early-outs (8).** `bridge_d3d8.cpp:616` `res8_GetPrivateData`,
+:641 `tex8_GetLevelDesc`, :644 `tex8_GetSurfaceLevel`;
+`bridge_d3d9.cpp:536` `d9_RegisterSoftwareDevice`, :1310
+`devex_SetConvolutionMonoKernel`, :1314 `devex_ComposeRects`, :1333
+`devex_CheckResourceResidency`, :1643 `res_GetPrivateData` — all
+`D3DERR_NOTIMPL_`, no log. b13-t3 is adding markers at these 22 sites with
+behaviour unchanged.
+
+**Build-gate timings.** libtrt.a precompile 211.97 s (88 TUs, `-P4`,
+`-Werror`); 11 test links 11.13 s total (0.53–4.49 each); 11 runs 0.41 s
+total; sweep wall 225 s including the precompile. Precompile is load-dependent
+(216.5 s at load ≈4, 291.4 s at load ≈10), so ~3.5–5 min for step 0 on this
+4-CPU box. Full offline gate reference, not re-measured here (35 min would
+hold the lock b13-t3 was tuning): b05-t8 measured 2061 s cached (SEC 0
+skipped) and ≈2500 s cold (+490 s precompile), corpus 6b/6c = 1632 s
+dominant — that predates the fmod-event/wave2/d3d12-test edits, so it is a
+baseline, not a current number.
 ---
 
 ## W0 — hygiene first (fast, no design, high value)
@@ -869,15 +934,3 @@ No console claim without a TV screenshot + the log pull.
   ARM64. If you drop the JIT, don't claim it here.
   The probe sequence in W3 converts all of them from speculation to measurement
   in one deploy session.
-
----
-
-### 2026-12-06 — Offline reliability, sanitizer expansion, and PE32/telemetry fixes
-
-Verified on clean worktree (`work/improvements-20261206` over `3176571`, Release `0.2.38.0`):
-- **D3D12 batch submission & list reset (`src/trt/bridge_d3d12.cpp`, `tests/test_d3d12_desc.cpp`):** `queue_exec_lists` submits only the newly executed batch draws via `hooks->submit(&sd)` instead of replaying historical `q->submissions`, caps per-queue history (`4096`), and clears `cl->recorded_draws` inside `cmdlist_clear_recorded_state`. Gated by new Section K (`test_batch_submit`) in `test_d3d12_desc`.
-- **PE64 loader bounds (`src/trt/pe_loader.cpp`, `tests/test_pe_loader.cpp`):** `TRT_RELOC_HIGHLOW` checks 4-byte bounds, and `pe_cstr_in_image` validates NUL-terminated import and delay-import module/symbol strings inside the mapped image (negative test added in `test_pe_loader`).
-- **ACM stream safety (`src/trt/bridge_mmedia.cpp`):** Live `acm_stream*` handles are tracked in `g_acm_streams` under `g_acm_mu`, preventing use-after-free on double-closed handles in `acm_stream_of` / `acm_StreamClose` (verified under ASan + TSan via `test_acm`).
-- **User32 guest UTF-16 string handling (`src/trt/bridge_user32.cpp`, `src/trt/bridge_user32_gap.cpp`):** Guest wide window/class strings and `CREATESTRUCTW` use 2-byte `u16` instead of 4-byte Linux `wchar_t`, fixing out-of-bounds reads past short UTF-16 strings in `test_console_pack` and `test_desktop_paint` (and removing the static buffer in `trt_RegisterClassExA`).
-- **Per-launch cleanup & PE32 fault/telemetry parity (`src/trt/thunk.cpp`, `src/trt/images.cpp`, `src/trt/x86_exec.cpp`, `src/host/telemetry.cpp`, `src/host/main.cpp`):** Added `trt_thunk_reset_launch_counts()` in `trt_images_reset()`, `trt_actctx_reset()` + `trt_esram_reset()` at launch, `x86_copy_last_import_global()` fallback in `telemetry_session_last_api()`, and `longan::launch_fault_detail_write(...)` in the PE32 `launch_seh_call` fault handler.
-- **Sanitizer & corpus gate coverage (`tools/sanitize-gate.sh`, `tools/tsan-gate.sh`, `tools/corpus-smoke.sh`, `tools/corpus-run.sh`, `tests/`):** Expanded `sanitize-gate.sh` and `tsan-gate.sh` to **78** ASan/UBSan-clean suites (`test_guest_eh` intentionally skipped) and **77** TSan-clean suites (`test_guest_eh`, `test_wave1` skipped), fixing `-Wc99-designator` warnings in `tests/test_d3d.cpp`, unaligned/UAF BMP checks in `tests/test_desktop_paint.cpp`, stack frame size in `tests/test_x86_exec.cpp`, unwind slot size in `tests/test_unwind_safety.cpp`, WASAPI teardown in `tests/test_wasapi_pacing.cpp`, atomic test synchronization in `tests/test_console_pack.cpp`/`test_wave1.cpp`/`test_wave2.cpp`, and `find -L corpus-local` traversal in `corpus-smoke.sh`/`corpus-run.sh`. Note: Wwise compressed banks, full D3D12 game shaders/PSO->D3D11, native x86-64 JIT, Bink/MF video frames, and console hardware runs remain out of offline scope.
