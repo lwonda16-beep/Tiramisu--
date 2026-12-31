@@ -37,7 +37,7 @@ mkdir -p "$cobj"
 "$CLANG" -O2 -Wall -fno-pie -c src/trt/vendor_stb_vorbis.c -o "$cobj/vendor_stb_vorbis.o" -DSTB_VORBIS_NO_STDIO || exit 1
 "$CLANG" -O2 -Wall -fno-pie -c src/trt/vendor_dr_mp3.c -o "$cobj/vendor_dr_mp3.o" || exit 1
 
-clang++ -std=c++17 -O2 -Wall -no-pie -Ithird_party/mono/usr/include/mono-2.0 \
+clang++ -std=c++20 -O2 -Wall -no-pie -Ithird_party/mono/usr/include/mono-2.0 \
   tests/test_corpus_run.cpp tests/corpus_ucrt_wrappers.c \
   src/trt/dynamic_api.cpp src/trt/engine_synthesizer.cpp \
   src/trt/x86_exec.cpp src/trt/x86_jit.cpp src/trt/x86_bridge.cpp src/trt/x86_heap.cpp \
