@@ -498,10 +498,24 @@ int main(int argc, char** argv) {
           typedef u32(TRT_GUEST_ABI * gprio_fn)(void*);
           ((sprio_fn)t[7])(tex, 7);
           CHECK(((gprio_fn)t[8])(tex) == 7u, "D3D8 managed texture priority stored");
+          // texture LOD: stored per texture, previous-value return, clamped
+          // to the last mip level, default 0 (4-level + nonmanaged shapes in
+          // the standalone block below)
           typedef u32(TRT_GUEST_ABI * slod_fn)(void*, u32);
           typedef u32(TRT_GUEST_ABI * glod_fn)(void*);
-          ((slod_fn)t[11])(tex, 3);
+          CHECK(((glod_fn)t[12])(tex) == 0u,
+                "D3D8 texture GetLOD defaults to 0");
+          CHECK(((slod_fn)t[11])(tex, 3) == 0u,
+                "D3D8 SetLOD returns the previous LOD (default 0)");
           CHECK(((glod_fn)t[12])(tex) == 3u, "D3D8 managed texture LOD stored");
+          CHECK(((slod_fn)t[11])(tex, 99) == 3u,
+                "D3D8 SetLOD returns the previous stored LOD (3)");
+          CHECK(((glod_fn)t[12])(tex) == 6u,
+                "D3D8 SetLOD clamps to the last mip level (6 of 7)");
+          CHECK(((slod_fn)t[11])(tex, 1) == 6u,
+                "D3D8 the stored value is the clamped one");
+          CHECK(((glod_fn)t[12])(tex) == 1u,
+                "D3D8 GetLOD reflects the latest SetLOD");
 
           // CopyRects between image surfaces
           typedef int(TRT_GUEST_ABI * img_fn)(void*, u32, u32, u32, void**);
@@ -573,6 +587,46 @@ int main(int argc, char** argv) {
           CHECK(ur == 0 && pb[0] == 0x3C && pb[1023] == 0x3C,
                 "D3D8 UpdateTexture copies source texels to the destination");
           ((tunlock_fn)(*(void***)t3)[17])(t3, 0);
+        }
+      }
+
+      // texture LOD across shapes: a 4-level 16x16 texture clamps to 3 and
+      // keeps previous-value returns; on a nonmanaged texture SetLOD is
+      // ignored and returns 0 (D3D8 spec, matches the d3d9 reference block)
+      {
+        typedef u32(TRT_GUEST_ABI * slod_fn)(void*, u32);
+        typedef u32(TRT_GUEST_ABI * glod_fn)(void*);
+        typedef u32(TRT_GUEST_ABI * lvln_fn)(void*);
+        typedef u32(TRT_GUEST_ABI * trel_fn)(void*);
+        void* tl = nullptr;
+        ((create_tex_fn)d[20])(dev, 16, 16, 4, 0, 21, 1, &tl);
+        CHECK(tl != nullptr, "D3D8 4-level 16x16 texture created");
+        if (tl) {
+          void** tv = *(void***)tl;
+          CHECK(((lvln_fn)tv[13])(tl) == 4u,
+                "D3D8 explicit level count preserved (4)");
+          CHECK(((glod_fn)tv[12])(tl) == 0u,
+                "D3D8 4-level texture GetLOD defaults to 0");
+          CHECK(((slod_fn)tv[11])(tl, 99) == 0u,
+                "D3D8 SetLOD(99) returns the previous LOD (default 0)");
+          CHECK(((glod_fn)tv[12])(tl) == 3u,
+                "D3D8 SetLOD(99) clamps to 3 on a 4-level texture");
+          CHECK(((slod_fn)tv[11])(tl, 2) == 3u,
+                "D3D8 SetLOD returns the previous stored LOD (3)");
+          CHECK(((glod_fn)tv[12])(tl) == 2u,
+                "D3D8 GetLOD reflects the latest SetLOD (2)");
+          ((trel_fn)(*(void***)tl)[2])(tl);
+        }
+        void* tn = nullptr;
+        ((create_tex_fn)d[20])(dev, 16, 16, 4, 0, 21, 0, &tn);
+        CHECK(tn != nullptr, "D3D8 default-pool texture created");
+        if (tn) {
+          void** nv = *(void***)tn;
+          CHECK(((slod_fn)nv[11])(tn, 1) == 0u &&
+                    ((slod_fn)nv[11])(tn, 2) == 0u &&
+                    ((glod_fn)nv[12])(tn) == 0u,
+                "D3D8 SetLOD is a no-op returning 0 on nonmanaged textures");
+          ((trel_fn)(*(void***)tn)[2])(tn);
         }
       }
 
