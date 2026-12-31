@@ -5,6 +5,18 @@ not a guess. Rows are removed only when verified fixed on-device or in the gate.
 
 ## Console (on-device)
 
+- **v0.2.71.0 package regression — Mono facades missing (FIXED IN TREE, PENDING 0.2.72.x BUILD + DEVICE RUN).**
+  The released MSIX contains no `mono/4.5/System.dll` (or `System.Core`, `System.Xml`,
+  `System.Configuration`, `System.Security`, `System.Numerics`, `Mono.Security`,
+  `Mono.Btls.Interface`): Debian ships those eight as symlinks into `../gac`, and
+  `tools/build-host.sh` copied them with `cp -r`, so `makemsix` dropped them.
+  Consequence on device: any managed XNA/FNA title dies before its first frame —
+  Celeste (Tier S on 0.2.54.0) fails with
+  `BadImageFormatException: Could not load file or assembly 'System, Version=4.0.0.0'`
+  and `TerminateProcess(3)`. A rebuilt package without the assert in
+  `tools/pack.sh` must not be published. Evidence: `docs/work-log.md` (2026-12-30);
+  the two release MSIXes compared file-by-file.
+
 - **Xbox One / One S / One X: untested on hardware.** The profile path is now
   offline-gated (`tests/test_console_profile`, 69 checks): family table, 5120 MB Dev
   Mode budget, 32 MB ESRAM ledger on One/One S, and a per-family D3D11 level list that

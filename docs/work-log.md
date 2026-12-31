@@ -919,3 +919,83 @@ Entries are appended as work lands; every claim points at a gate or a file.
   were refreshed. Both match the previous verified libraries byte for
   byte. The final run used dependency outputs in the scratch worktree.
   All 184 live source files checked matched the saved live snapshot.
+
+---
+
+# Tiramisu — engineering work log
+
+Dated, measured entries. Newest last. Every claim carries the command or artifact
+that produced it; "unverified" is written where no device run exists.
+
+---
+
+## 2026-12-30 — v0.2.71.0 shipped without Mono facades: Celeste and every FNA title broken
+
+**Symptom.** Issue #27: Celeste closes the whole app on 0.2.71.0 (Tier S on
+0.2.54.0). Console log, `logs/celeste-327718.log`:
+
+```
+mono dirs: framework=S:\Program Files\WindowsApps\Xan.Tiramisu_0.2.71.0_x64__x81jywntpvgne ...
+System.BadImageFormatException: Could not resolve field token 0x04001aec, due to:
+  Could not load file or assembly 'System, Version=4.0.0.0, ...'
+  assembly: ...\fna\Microsoft.Xna.Framework.dll type:Game
+kernel32!TerminateProcess called ... rdx=0x3
+```
+
+**Root cause (verified by unpacking both shipped MSIXes).**
+
+| package | `mono/4.5/System.dll` | `mono/4.5/System.Core.dll` |
+|---|---|---|
+| v0.2.54.0 (Dec 18) | 2,772,480 B | 1,169,408 B |
+| v0.2.71.0 (Dec 23) | **absent** | **absent** |
+
+Debian/Ubuntu ship `/usr/lib/mono/4.5/{System,System.Core,System.Xml,
+System.Configuration,System.Security,System.Numerics,Mono.Security,
+Mono.Btls.Interface}.dll` as symlinks into `../gac`. `tools/build-host.sh`
+copied them with `cp -r` (links preserved); `makemsix` then wrote a package
+with no facade DLLs. On device, `mono_set_dirs(<install>)` makes Mono probe
+`<install>/mono/4.5/System.dll`, find nothing, and FNA aborts before the first
+frame. Not a bridge bug, not a graphics bug, not a game bug.
+
+**Fix (in tree, unreleased).**
+
+- `tools/build-host.sh`: `cp -rL` (dereference) for `mono/4.5` and `mono/gac`,
+  plus a hard assert that `mscorlib`/`System`/`System.Core`/`System.Xml` are
+  real files >64 KB in the layout.
+- `tools/pack.sh`: the same assert on the MSIX round-trip, so a packaging
+  regression fails at build time instead of on a console.
+
+**Evidence.**
+
+```
+$ cp -rL /usr/lib/mono/4.5 /tmp/monotest/layout/mono/
+$ ls -l layout/mono/4.5/System.dll      -> 2772480 bytes, regular file
+$ find layout/mono/4.5 -maxdepth 1 -type l | wc -l -> 0
+$ unzip -l v0.2.71.0/Tiramisu.msix | grep mono/4.5/System.dll  -> (none)
+```
+
+**Not yet proven:** a rebuilt 0.2.72.x MSIX on a console. The next device run
+must show Celeste past `MONO UNHANDLED EXCEPTION` — the acceptance line is the
+Celeste title screen, not "the package contains System.dll".
+
+**Also filed this session:** Godot 3 family GL imports (#31, `glTexImage3D`
+NULL, 250/252 `GetProcAddress` misses), Steam art-cache crash at library size
+(#29), internal-drive install path (#28), GMod registry handle (#24),
+Galaxy64 worker-thread EH (#20).
+
+---
+
+## Open workstreams (2026-12-30)
+
+| # | Workstream | Gate |
+|---|---|---|
+| 1 | Mono facade packaging (done in tree) | rebuilt MSIX contains the facades; Celeste boots |
+| 2 | Guest-fault containment (exit-127 / app-death cluster) | a faulting guest returns to the dashboard with a named reason |
+| 3 | Steam art cache at 1k+ titles | 1,200-title library opens without OOM/hang |
+| 4 | Internal-drive install path | game installs to `D:`/internal, not USB-only |
+| 5 | Godot 3/4 GL family imports | Brotato reaches first frame |
+| 6 | GMod registry handle (`RegOpenKeyEx` → 6) | GMod past language query |
+| 7 | Galaxy64 worker-thread C++ EH | Blasphemous past the worker throw |
+| 8 | JVM TLS/TEB for engine threads | JDK 25 past HotSpot init |
+| 9 | D3D12 recording → submission | triangle draws, not just records |
+| 10 | Console audio (`fsb_decode`) | Celeste with sound, `proof.json` |

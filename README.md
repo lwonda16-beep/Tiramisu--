@@ -115,7 +115,7 @@ Windows x64 Unity build, main menu through opening Forest Follies gameplay at 12
 ![Cuphead gameplay on Xbox Series S](docs/proof/cuphead-gameplay.webp)
 ![Cuphead main menu on Xbox Series S](docs/proof/cuphead-main-menu.jpg)
 
-### Celeste — playable
+### Celeste — playable (≤ v0.2.54.0; see limitations for the 0.2.71.0 packaging regression)
 v1.4.0.0 (XNA/Mono, FNA stack) — first managed .NET game on Tiramisu. Title, menu, Chapter 1 gameplay in full color at 50–60 fps on console (capture assembled at ~2 fps). 476 presents proven on v0.2.54.0. Audio silent: FMOD sample decode disabled on console pending verification.
 
 <table><tr>
@@ -210,7 +210,7 @@ Mods load at launch (manage in Tools → Mods or the dashboard Mod Manager). The
 
 ## ⚠️ Honest limitations
 
-- **v0.2.71.0 is not console-tested yet.** Proven tally stays 9 rendered / 3 playable until it's run on a real Xbox. No game is claimed to boot because of a patch.
+- **v0.2.71.0 is not console-tested, and it shipped a packaging regression.** `mono/4.5/System.dll` and seven sibling facades were absent from the MSIX (Debian symlinks dropped by `makemsix`), so Celeste — Tier S on 0.2.54.0 — now dies with `BadImageFormatException: Could not load 'System, Version=4.0.0.0'`. Fixed in tree (`cp -rL` + package asserts); a rebuilt 0.2.72.x needs a console pass before the tally moves. Proven tally stays 9 rendered / 3 playable on ≤0.2.54.0 until that run.
 - **Frame generation (TFX)** is built and precompiled, unproven on console. FSR 1 + CAS is the real stack; no 120 fps promise.
 - **Recorder in OBS, Vulkan games, D3D12 beyond existing proof:** unproven.
 - **Exit-127 cluster** (~624 bad launches) is instrumented, not fixed — waiting on the evidence the new diagnostics capture.
@@ -243,7 +243,7 @@ Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Crash reports
 
 ## 📚 Documentation
 
-[Setup guide](docs/BEGINNER-INSTALL.md) · [Compatibility matrix](docs/title-matrix.md) · [Supported games](docs/SUPPORTED_GAMES.md) · [Architecture](docs/00-architecture.md) · [Roadmap](docs/01-roadmap.md) · [Known issues](docs/known-issues.md) · [Troubleshooting](docs/troubleshooting.md) · [Console dashboard](docs/console-dashboard.md)
+[Setup guide](docs/BEGINNER-INSTALL.md) · [Compatibility matrix](docs/title-matrix.md) · [Supported games](docs/SUPPORTED_GAMES.md) · [Architecture](docs/00-architecture.md) · [Roadmap](docs/01-roadmap.md) · [Known issues](docs/known-issues.md) · [Work log](docs/work-log.md) · [Troubleshooting](docs/troubleshooting.md) · [Console dashboard](docs/console-dashboard.md)
 
 ## 📄 License
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] — 0.2.72.0 candidate
+
+- **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
+  MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
+  (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`
+  are missing, symlinked, or under 64 KB; `tools/pack.sh` repeats the check on the
+  packed MSIX round-trip. Without this, Celeste and every FNA/managed XNA title
+  dies at startup with `BadImageFormatException ('System, Version=4.0.0.0')`.
+- **Docs:** added the 2026-12-30 entry to `docs/work-log.md` and
+  corrected the README/known-issues claims that still described Celeste as
+  playable on 0.2.71.0.
+
 ## [0.2.5.12] — Cuphead rendering and input
 
 - Fix D3D11 presentation state isolation, DXBC signature blobs, and the Win32 window sizing sequence used by normal Play.

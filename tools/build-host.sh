@@ -237,8 +237,24 @@ MONO_FW="${MONO_FRAMEWORK_DIR:-/usr/lib/mono}"
   || { echo "ERROR: Mono framework assemblies not found: $MONO_FW/4.5" >&2; exit 6; }
 rm -rf "$out/layout/mono"
 mkdir -p "$out/layout/mono" "$out/layout/etc/mono"
-cp -r "$MONO_FW/4.5" "$out/layout/mono/"
-[[ -d "$MONO_FW/gac" ]] && cp -r "$MONO_FW/gac" "$out/layout/mono/"
+# -L (dereference) is required: Debian/Ubuntu ship /usr/lib/mono/4.5/System.dll,
+# System.Core.dll, System.Xml.dll, System.Configuration.dll, System.Security.dll,
+# System.Numerics.dll, Mono.Security.dll and Mono.Btls.Interface.dll as SYMLINKS
+# into ../gac. Plain `cp -r` preserves them as links; makemsix then drops them, so
+# the packaged framework has no System.dll and every FNA/managed XNA title dies at
+# startup with BadImageFormatException ("Could not load file or assembly 'System,
+# Version=4.0.0.0'") - exactly the Celeste regression shipped in v0.2.71.0.
+cp -rL "$MONO_FW/4.5" "$out/layout/mono/"
+[[ -d "$MONO_FW/gac" ]] && cp -rL "$MONO_FW/gac" "$out/layout/mono/"
+# Packaging gate: a linked-away facade must fail here, not on a user's console.
+for mono_asm in mscorlib System System.Core System.Xml; do
+  f="$out/layout/mono/4.5/$mono_asm.dll"
+  [[ -f "$f" && ! -L "$f" ]] \
+    || { echo "ERROR: mono/4.5/$mono_asm.dll missing or still a symlink (make sure cp -rL is in use)" >&2; exit 6; }
+  size=$(stat -c %s "$f")
+  [[ "$size" -gt 65536 ]] \
+    || { echo "ERROR: mono/4.5/$mono_asm.dll is $size bytes - truncated/dereferenced copy" >&2; exit 6; }
+done
 [[ -f /etc/mono/config ]] && cp /etc/mono/config "$out/layout/etc/mono/config"
 # FNA substitutes for XNA 4.0 (Celeste and other managed XNA titles). The
 # offline gate sets mono_host.cfg.assemblies_path to third_party/fna/out;

@@ -934,3 +934,48 @@ No console claim without a TV screenshot + the log pull.
   ARM64. If you drop the JIT, don't claim it here.
   The probe sequence in W3 converts all of them from speculation to measurement
   in one deploy session.
+
+---
+
+## 2026-12-30 — v0.2.71.0 packaging regression (Celeste) + priority reset
+
+**Measured, not inferred.** Issue #27 (Celeste closes the app on 0.2.71.0) is a
+*packaging* defect, not a runtime one. Unpacking both release MSIXes:
+
+| package | `mono/4.5/System.dll` | `System.Core.dll` | `System.Xml.dll` |
+|---|---|---|---|
+| v0.2.54.0 (Dec 18) | 2,772,480 B | 1,169,408 B | present |
+| v0.2.71.0 (Dec 23) | absent | absent | absent |
+
+Debian/Ubuntu ship eight 4.5-profile facades as symlinks into `../gac`;
+`tools/build-host.sh` used `cp -r` (links preserved) and `makemsix` drops
+symlinks, so the framework inside the package has no `System.dll`. On device
+`mono_set_dirs(<install>)` makes Mono probe `<install>/mono/4.5/System.dll`,
+fail, and FNA aborts: `BadImageFormatException: Could not load 'System,
+Version=4.0.0.0'` → `TerminateProcess(3)`. Console log in the #27 bundle,
+`logs/celeste-327718.log`, lines 53-59.
+
+**Fixed in tree:** `cp -rL` for `mono/4.5` + `mono/gac`, a layout assert
+(`mscorlib`/`System`/`System.Core`/`System.Xml` real, >64 KB), and the same
+assert on the MSIX round-trip in `tools/pack.sh`. Local proof: `cp -rL` yields a
+2,772,480-byte regular `System.dll` and zero symlinks in `layout/mono/4.5`.
+**Not yet proven:** rebuilt package on a console — the acceptance line is the
+Celeste title screen.
+
+**Priority reset from the console feed and open issues (2026-12-30):**
+
+1. Ship the facade fix, then run 0.2.72.x on hardware. 314 commits are
+   device-unproven; this bug shows why that is not a formality.
+2. Guest-fault containment. The ~624-launch exit-127 class ends in the whole
+   app closing (#24, #20, #27 all share the shape). A named, contained failure
+   returns to the dashboard and tells the user which call killed the guest.
+3. Steam art cache at 1k+ titles (#29) — lazy fetch, not eager prefetch.
+4. Internal-drive install path (#28/#21) — installs are USB-only today.
+5. Godot 3/4 family GL imports (#31) — `glTexImage3D` returns NULL and the
+   guest calls through a null pointer (250/252 `GetProcAddress` misses).
+6. GMod registry handle (#24), Galaxy64 worker-thread EH (#20), JVM TLS/TEB (#26).
+7. D3D12 submission, console audio, and a frame-time baseline remain the
+   depth gaps; none of them is visible in the release notes yet.
+
+Do not bump the public tally from 9 rendered / 3 playable until a device run
+of the rebuilt package says so.
