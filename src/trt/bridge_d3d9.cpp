@@ -67,6 +67,8 @@ struct d9_obj {
   u32 w, h, fmt;
   u32 sub_face;
   u32 sub_level;
+  u32 lod;        // IDirect3DBaseTexture9 SetLOD/GetLOD store (calloc-zeroed)
+  u32 pool;       // D3DPOOL from creation (SetLOD applies to MANAGED only)
   void* parent_tex;
   void* extra;
 };
@@ -206,11 +208,32 @@ void gpu_free_meta(u32 h) {
 // resources are NOT pressure-evictable (the guest holds the pointer;
 // evicting would be a use-after-free), so this bridge registers no
 // evictor — EvictManagedResources runs the cache evictors instead.
-// Footprint = what this bridge allocates: levels as passed (levels=0
-// full-chain is not materialised by the bridge today, parked), MSAA
+// Footprint = what this bridge allocates: levels normalised first (levels=0 expands to the full mip
+// chain, matching the D3D8 bridge; an over-long count clamps to it), MSAA
 // at 1x (multi-sample count is not materialised either, parked), the
 // lazy cpu_copy lock mirror not charged twice (bounded by level 0).
 constexpr int D3DERR_OUTOFVIDEOMEMORY_ = (int)0x8876017C;
+
+// Mip-chain normalisation (mirrors the D3D8 bridge's norm_levels): a
+// level count of 0 means "full mip chain" in D3D9, and a count longer
+// than the chain the dimensions support clamps to that chain - so the
+// stored level count agrees with GetLevelCount, the footprint charge,
+// and the SetLOD clamp.
+u32 d9_full_levels(u32 w, u32 h, u32 depth) {
+  u32 m = w > h ? w : h;
+  if (depth > m) m = depth;
+  u32 n = 1;
+  while (m > 1) {
+    m >>= 1;
+    ++n;
+  }
+  return n;
+}
+u32 d9_norm_levels(u32 levels, u32 w, u32 h, u32 depth) {
+  const u32 full = d9_full_levels(w, h, depth);
+  if (!levels) return full;
+  return levels > full ? full : levels;
+}
 
 u64 d9_tex_footprint(u32 w, u32 h, u32 depth, u32 faces, u32 levels,
                      u32 fmt) {
@@ -1168,10 +1191,9 @@ int TRT_GUEST_ABI d9_GetAdapterLUID(void*, u32, void* luid_out) {
 // ---- resource creation (device slots 23-30, 86, 91, 106) ----
 int TRT_GUEST_ABI dev_CreateTexture(void*, u32 w, u32 h, u32 levels, u32 usage,
                                     u32 fmt, u32 pool, void** out) {
-  (void)pool;
   if (!out) return D3DERR_INVALIDCALL_;
   *out = nullptr;
-  const u32 lv = levels ? levels : 1u;
+  const u32 lv = d9_norm_levels(levels, w, h, 1);
   const u64 footprint = d9_tex_footprint(w, h, 1, 1, lv, fmt);
   if (!d9_charge_or_refuse(TRT_GPU_CLASS_TEXTURE, footprint, "CreateTexture"))
     return D3DERR_OUTOFVIDEOMEMORY_;
@@ -1185,6 +1207,7 @@ int TRT_GUEST_ABI dev_CreateTexture(void*, u32 w, u32 h, u32 levels, u32 usage,
   d9_obj* o = obj_alloc(g_tex9_vtbl, hnd, 1, w, h, fmt);
   if (!o) { d9_rollback_create(hnd); return D3DERR_NOTIMPL_; }
   o->sub_level = lv;
+  o->pool = pool;
   *out = o;
   char line[160];
   snprintf(line, sizeof(line), "d3d9: CreateTexture(%ux%u fmt=%u) -> h%u", w,
@@ -1195,11 +1218,10 @@ int TRT_GUEST_ABI dev_CreateTexture(void*, u32 w, u32 h, u32 levels, u32 usage,
 int TRT_GUEST_ABI dev_CreateVolumeTexture(void*, u32 w, u32 h, u32 depth,
                                           u32 levels, u32 usage, u32 fmt,
                                           u32 pool, void** out, void**) {
-  (void)pool;
   if (!out) return D3DERR_INVALIDCALL_;
   *out = nullptr;
-  const u32 lv = levels ? levels : 1u;
   const u32 d = depth ? depth : 1u;
+  const u32 lv = d9_norm_levels(levels, w, h, d);
   const u64 footprint = d9_tex_footprint(w, h, d, 1, lv, fmt);
   if (!d9_charge_or_refuse(TRT_GPU_CLASS_TEXTURE, footprint,
                            "CreateVolumeTexture"))
@@ -1216,6 +1238,7 @@ int TRT_GUEST_ABI dev_CreateVolumeTexture(void*, u32 w, u32 h, u32 depth,
   if (!o) { d9_rollback_create(hnd); return D3DERR_NOTIMPL_; }
   o->sub_face = d;
   o->sub_level = lv;
+  o->pool = pool;
   auto* cpu = new d9_surf_cpu();
   cpu->w = w; cpu->h = h; cpu->depth = d;
   cpu->pitch = (u32)trt_d3d9_row_pitch(w, fmt);
@@ -1226,10 +1249,9 @@ int TRT_GUEST_ABI dev_CreateVolumeTexture(void*, u32 w, u32 h, u32 depth,
 }
 int TRT_GUEST_ABI dev_CreateCubeTexture(void*, u32 edge, u32 levels, u32 usage,
                                         u32 fmt, u32 pool, void** out, void**) {
-  (void)pool;
   if (!out) return D3DERR_INVALIDCALL_;
   *out = nullptr;
-  const u32 lv = levels ? levels : 1u;
+  const u32 lv = d9_norm_levels(levels, edge, edge, 1);
   const u64 footprint = d9_tex_footprint(edge, edge, 1, 6, lv, fmt);
   if (!d9_charge_or_refuse(TRT_GPU_CLASS_TEXTURE, footprint,
                            "CreateCubeTexture"))
@@ -1246,6 +1268,7 @@ int TRT_GUEST_ABI dev_CreateCubeTexture(void*, u32 edge, u32 levels, u32 usage,
   if (!o) { d9_rollback_create(hnd); return D3DERR_NOTIMPL_; }
   o->sub_face = 6;
   o->sub_level = lv;
+  o->pool = pool;
   *out = o;
   return D3D_OK_;
 }
@@ -2545,8 +2568,22 @@ u32 TRT_GUEST_ABI res_GetType(void* self) {
     default: return 3;
   }
 }
-u32 TRT_GUEST_ABI tex_SetLOD(void*, u32 lod) { return lod; }
-u32 TRT_GUEST_ABI tex_GetLOD(void*) { return 0; }
+u32 TRT_GUEST_ABI tex_GetLevelCount(void* self);  // defined just below
+u32 TRT_GUEST_ABI tex_SetLOD(void* self, u32 lod) {
+  d9_obj* o = (d9_obj*)self;
+  const u32 prev = o->lod;
+  // D3D9 scopes SetLOD to managed textures (MSDN; Wine's
+  // wined3d_texture_set_lod returns early for other pools, and the D3D8
+  // bridge gates the same way): on a non-managed texture this is a no-op
+  // that still reports the previous LOD.
+  if (o->pool == 1u) {  // D3DPOOL_MANAGED
+    const u32 lv_cnt = tex_GetLevelCount(self);
+    const u32 max_lod = lv_cnt ? (lv_cnt - 1u) : 0u;
+    o->lod = lod > max_lod ? max_lod : lod;
+  }
+  return prev;
+}
+u32 TRT_GUEST_ABI tex_GetLOD(void* self) { return ((d9_obj*)self)->lod; }
 u32 TRT_GUEST_ABI tex_GetLevelCount(void* self) {
   d9_obj* o = (d9_obj*)self;
   const gpu_obj* g = gpu_at(o->handle);

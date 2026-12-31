@@ -897,6 +897,64 @@ int main(int argc, char** argv) {
           CHECK(got == nullptr, "LaneB: releasing a bound texture clears the stage");
         }
       }
+
+      // D3D9 texture LOD: stored per texture on managed textures,
+      // previous-value return, clamp to the last mip level; levels=0
+      // expands to the full mip chain; non-managed textures no-op.
+      {
+        typedef int(TRT_GUEST_ABI * ctex_fn)(void*, u32, u32, u32, u32, u32, u32, void**, void*);
+        typedef u32(TRT_GUEST_ABI * setlod_fn)(void*, u32);
+        typedef u32(TRT_GUEST_ABI * getlod_fn)(void*);
+        typedef u32(TRT_GUEST_ABI * lvln_fn)(void*);
+        typedef u32(TRT_GUEST_ABI * rellod_fn)(void*);
+        void* t0 = nullptr;
+        ((ctex_fn)dvt[23])(dev, 64, 64, 0, 0, 21, 1, &t0, nullptr);
+        CHECK(t0 != nullptr, "LaneB: levels=0 texture created");
+        if (t0) {
+          void** tv = *(void***)t0;
+          CHECK(((lvln_fn)tv[13])(t0) == 7,
+                "LaneB: levels=0 expands to the full 64x64 chain (7)");
+          CHECK(((setlod_fn)tv[11])(t0, 3) == 0,
+                "LaneB: SetLOD returns the previous LOD (default 0)");
+          CHECK(((getlod_fn)tv[12])(t0) == 3,
+                "LaneB: GetLOD returns the stored value");
+          CHECK(((setlod_fn)tv[11])(t0, 9) == 3,
+                "LaneB: SetLOD returns the previous stored LOD (3)");
+          CHECK(((getlod_fn)tv[12])(t0) == 6,
+                "LaneB: SetLOD clamps to the last mip level (6)");
+          CHECK(((setlod_fn)tv[11])(t0, 1) == 6,
+                "LaneB: the stored value is the clamped one");
+          CHECK(((getlod_fn)tv[12])(t0) == 1,
+                "LaneB: GetLOD reflects the latest SetLOD");
+          ((rellod_fn)(*(void***)t0)[2])(t0);
+        }
+        void* t1 = nullptr;
+        ((ctex_fn)dvt[23])(dev, 16, 16, 3, 0, 21, 1, &t1, nullptr);
+        CHECK(t1 != nullptr, "LaneB: 3-level texture created");
+        if (t1) {
+          void** tv = *(void***)t1;
+          CHECK(((lvln_fn)tv[13])(t1) == 3,
+                "LaneB: explicit level count preserved");
+          CHECK(((setlod_fn)tv[11])(t1, 99) == 0,
+                "LaneB: SetLOD(99) returns the previous (0)");
+          CHECK(((getlod_fn)tv[12])(t1) == 2,
+                "LaneB: SetLOD(99) clamps to 2 on a 3-level texture");
+          ((rellod_fn)(*(void***)t1)[2])(t1);
+        }
+        void* t2 = nullptr;
+        ((ctex_fn)dvt[23])(dev, 32, 32, 0, 0, 21, 0, &t2, nullptr);
+        CHECK(t2 != nullptr, "LaneB: D3DPOOL_DEFAULT texture created");
+        if (t2) {
+          void** tv = *(void***)t2;
+          CHECK(((setlod_fn)tv[11])(t2, 3) == 0 &&
+                    ((getlod_fn)tv[12])(t2) == 0,
+                "LaneB: SetLOD on a non-managed texture is a no-op (prev 0)");
+          CHECK(((setlod_fn)tv[11])(t2, 5) == 0 &&
+                    ((getlod_fn)tv[12])(t2) == 0,
+                "LaneB: non-managed LOD stays 0 after a second SetLOD");
+          ((rellod_fn)(*(void***)t2)[2])(t2);
+        }
+      }
     }
     if (dev) ((u32(TRT_GUEST_ABI*)(void*))(*(void***)dev)[2])(dev);
 
