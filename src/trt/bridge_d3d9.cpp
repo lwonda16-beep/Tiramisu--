@@ -51,6 +51,10 @@ constexpr int D3D_OK_ = 0;
 constexpr int D3DERR_NOTFOUND_ = (int)0x88760866;
 constexpr int D3DERR_NOTIMPL_ = (int)0x8876086A;
 constexpr int D3DERR_INVALIDCALL_ = (int)0x8876086C;
+// D3DTEXTUREFILTERTYPE (d3d9types.h): NONE=0, POINT=1, LINEAR=2, ANISOTROPIC=3,
+// FLATCUBIC=4, GAUSSIANCUBIC=5, PYRAMIDALQUAD=6, GAUSSIANQUAD=7,
+// CONVOLUTIONMONO=8. Spec default for the auto-gen mip filter is LINEAR.
+constexpr u32 D3DTEXF_LINEAR_ = 2;
 
 // ---- hooks ----
 d3d9_hooks g_hooks;
@@ -71,6 +75,8 @@ struct d9_obj {
   u32 pool;       // D3DPOOL from creation (SetLOD applies to MANAGED only)
   void* parent_tex;
   void* extra;
+  u32 priority;        // IDirect3DResource9 Set/GetPriority store (default 0)
+  u32 autogen_filter;  // IDirect3DBaseTexture9 auto-gen mip filter (default LINEAR)
 };
 
 // Free-list object pool (never invalidates live pointers returned to guests)
@@ -98,6 +104,12 @@ d9_obj* obj_alloc(const void** vtbl, u32 handle, u32 kind,
   o->sub_level = 0;
   o->parent_tex = nullptr;
   o->extra = nullptr;
+  o->priority = 0;
+  // Spec default for GetAutoGenFilterType is D3DTEXF_LINEAR; d9_obj is
+  // calloc-zeroed (and pool-reused objects are memset in obj_free), so the
+  // default must be stored explicitly. Only base-texture vtbls (tex/cube/
+  // voltex) expose slots 14/15, so it is meaningful for kinds 1/8/9.
+  o->autogen_filter = D3DTEXF_LINEAR_;
   ++g_live_objs;
   return o;
 }
@@ -2550,8 +2562,22 @@ int TRT_GUEST_ABI res_GetPrivateData(void*, const void*, void*, u32*) {
   return D3DERR_NOTIMPL_;
 }
 int TRT_GUEST_ABI res_FreePrivateData(void*, const void*) { return D3D_OK_; }
-u32 TRT_GUEST_ABI res_SetPriority(void*, u32 p) { return p; }
-u32 TRT_GUEST_ABI res_GetPriority(void*) { return 0; }
+u32 TRT_GUEST_ABI res_SetPriority(void* self, u32 p) {
+  // D3D9 spec: returns the PREVIOUS priority; default 0. MSDN scopes the
+  // value to managed resources (Set/Get report 0 on non-managed; D3D9Ex
+  // flips that to D3DPOOL_DEFAULT), but this bridge does not model pools at
+  // all -- every creation path takes `(void)pool` -- so the per-object
+  // store is uniform and we return exactly what we stored.
+  d9_obj* o = (d9_obj*)self;
+  if (!o) return 0;
+  const u32 prev = o->priority;
+  o->priority = p;
+  return prev;
+}
+u32 TRT_GUEST_ABI res_GetPriority(void* self) {
+  d9_obj* o = (d9_obj*)self;
+  return o ? o->priority : 0;
+}
 void TRT_GUEST_ABI res_PreLoad(void*) {}
 u32 TRT_GUEST_ABI res_GetType(void* self) {
   // D3DRESOURCETYPE (d3d9types.h): SURFACE=1, TEXTURE=3, VERTEXBUFFER=6,
@@ -2589,11 +2615,30 @@ u32 TRT_GUEST_ABI tex_GetLevelCount(void* self) {
   const gpu_obj* g = gpu_at(o->handle);
   return g ? g->levels : (o->sub_level ? o->sub_level : 1u);
 }
-u32 TRT_GUEST_ABI tex_SetAutoGenFilterType(void*, u32 t) { return t; }
-u32 TRT_GUEST_ABI tex_GetAutoGenFilterType(void*) {
-  return 2;  // D3DTEXF_LINEAR
+u32 TRT_GUEST_ABI tex_SetAutoGenFilterType(void* self, u32 t) {
+  // d3d9.h declares this STDMETHOD(SetAutoGenFilterType): an HRESULT, so
+  // success is D3D_OK (0) and failure D3DERR_INVALIDCALL -- it does NOT
+  // return the previous filter type (that is SetLOD). MSDN/Wine reject
+  // D3DTEXF_NONE explicitly, and values outside the d3d9types.h enum
+  // (NONE..CONVOLUTIONMONO = 0..8) are not filter types at all.
+  d9_obj* o = (d9_obj*)self;
+  if (!o) return (u32)D3DERR_INVALIDCALL_;
+  if (t == 0u || t > 8u) return (u32)D3DERR_INVALIDCALL_;
+  o->autogen_filter = t;
+  return (u32)D3D_OK_;
 }
-void TRT_GUEST_ABI tex_GenerateMipSubLevels(void*) {}
+u32 TRT_GUEST_ABI tex_GetAutoGenFilterType(void* self) {
+  d9_obj* o = (d9_obj*)self;
+  return o ? o->autogen_filter : D3DTEXF_LINEAR_;
+}
+void TRT_GUEST_ABI tex_GenerateMipSubLevels(void*) {
+  // Audit (d3d9-misc): no observable work to do. Per D3D9 the call only
+  // matters for textures created with D3DUSAGE_AUTOGENMIPMAP, and this
+  // bridge models no autogen usage (no AUTOGEN handling anywhere in this
+  // file). The texture model also stores no mip-chain pixels to regenerate:
+  // the only CPU mirror is gpu_obj::cpu_copy and the lock paths mirror
+  // level 0 only. An honest no-op beats faking work the backend cannot do.
+}
 int TRT_GUEST_ABI tex_GetLevelDesc(void* self, u32 level, void* desc) {
   if (!desc) return D3DERR_INVALIDCALL_;
   d9_obj* o = (d9_obj*)self;
