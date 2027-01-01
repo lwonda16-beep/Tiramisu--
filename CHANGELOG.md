@@ -11,6 +11,18 @@
 - **Docs:** added the 2026-12-30 entry to `docs/work-log.md` and
   corrected the README/known-issues claims that still described Celeste as
   playable on 0.2.71.0.
+- **Internal storage installs (issue #28):** LAN uploads, Device Portal ZIP
+  imports, direct URL downloads and USB copies now all use the selected
+  internal games root (D: Dev Drive when available, else LocalState/U:) and
+  stage incoming files on the same volume. Previously the transfer server
+  hardcoded `LocalState\games` and `LocalState\incoming`, so installing a
+  large game filled the small U: pool and reported "not enough space" even
+  when D: had room. Added install-target path selection/validation and
+  same-volume staging in `src/host/install_target.{h,cpp}`, wired through
+  `webxfer`, `usb_storage`, `portal_drop` and `main.cpp`, plus the
+  `dev_drive_games` toggle in the web dashboard settings and internal target
+  info in `/api/storage`. Offline gate: `test_install_target` (48 checks) and
+  the updated `test_webxfer` suite; console hardware proof still pending.
 
 ## [0.2.5.12] — Cuphead rendering and input
 
