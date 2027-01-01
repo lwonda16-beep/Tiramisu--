@@ -10,10 +10,12 @@
 #include "../src/trt/bridge_crypt32.h"
 #include "../src/trt/bridge_ktmw32.h"
 
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 
 extern "C" {
@@ -555,6 +557,12 @@ int main(int argc, char** argv) {
     void* h2 = nullptr;
     CHECK(trt_RegOpenKeyExA((u64)(uintptr_t)h32, "Steam", 0, 1, &h2) == 0 && h2,
           "RegOpenKeyExA(subkey of a returned handle)");
+    // the zero-extended spelling of an issued handle (a 32-bit guest slot)
+    void* h2z = nullptr;
+    const u32 h2_32 = (u32)(uintptr_t)h2;
+    CHECK(trt_RegOpenKeyExA((u64)h2_32, nullptr, 0, 1, &h2z) == 0 && h2z,
+          "RegOpenKeyExA resolves the zero-extended issued handle");
+    if (h2z) trt_RegCloseKey((u64)(uintptr_t)h2z);
     void* h3 = nullptr;
     CHECK(trt_RegOpenKeyExA(0x80000002ull, "Software\\Valve\\Steam", 0, 0x101, &h3) == 0 && h3,
           "RegOpenKeyExA with KEY_WOW64_32KEY succeeds");
@@ -592,6 +600,63 @@ int main(int argc, char** argv) {
       CHECK(trt_RegOpenKeyTransactedW(0x80000002ull, nosuch, 0, 1, &hm, nullptr, nullptr) == 2,
             "RegOpenKeyTransactedW missing key -> FILE_NOT_FOUND");
       if (ht) trt_RegCloseKey((u64)(uintptr_t)ht);
+    }
+    // Every Windows predefined HKEY in the zero-extended spelling and the
+    // usual Win64 sign-extended LONG spelling. HKCC is 0x80000005;
+    // 0x80000004 is HKEY_PERFORMANCE_DATA, not HKCC.
+    static const u64 predefined[] = {
+        0x80000000ull, 0x80000001ull, 0x80000002ull, 0x80000003ull,
+        0x80000005ull, 0x80000004ull, 0x80000007ull};
+    bool roots_ok = true;
+    for (u64 root : predefined) {
+      const u64 forms[2] = {root, 0xFFFFFFFF00000000ull | (u32)root};
+      for (u64 form : forms) {
+        void* rk = nullptr;
+        if (trt_RegOpenKeyExA(form, nullptr, 0, 1, &rk) != 0 || !rk)
+          roots_ok = false;
+        if (rk && trt_RegCloseKey((u64)(uintptr_t)rk) != 0)
+          roots_ok = false;
+      }
+    }
+    CHECK(roots_ok, "all predefined HKEYs open zero- and sign-extended");
+
+    // HKCC round-trip through a subkey (the old table returned 6 here).
+    void* cc = nullptr;
+    CHECK(trt_RegCreateKeyExA(0xFFFFFFFF80000005ull,
+                              "Software\\Tiramisu\\Handle24", 0, nullptr,
+                              0, 0xF003F, nullptr, &cc, nullptr) == 0 && cc,
+          "HKCC creates a subkey through its real 0x80000005 handle");
+    if (cc) {
+      const u64 ccv = (u64)(uintptr_t)cc;
+      const u8 val[] = {'h', 'k', 'c', 'c', 0};
+      CHECK(trt_RegSetValueExA(ccv, "Value", 0, 1, val, sizeof(val)) == 0,
+            "HKCC subkey accepts a write");
+      u8 rb[16] = {0};
+      u32 rcb = sizeof(rb), rty = 0;
+      CHECK(trt_RegQueryValueExA(ccv, "Value", nullptr, &rty, rb, &rcb) == 0 &&
+                rty == 1 && !strcmp((const char*)rb, "hkcc"),
+            "HKCC subkey reads the value back");
+      CHECK(trt_RegCloseKey(ccv) == 0, "HKCC subkey closes");
+    }
+
+    // Parallel opens must not hand the same slot to two callers.
+    {
+      std::atomic<int> bad{0};
+      auto worker = [&bad]() {
+        for (int i = 0; i < 250; ++i) {
+          void* k = nullptr;
+          if (trt_RegOpenKeyExA(0xFFFFFFFF80000001ull, "Software", 0, 1,
+                                &k) != 0 || !k) {
+            bad.fetch_add(1);
+            continue;
+          }
+          if (trt_RegCloseKey((u64)(uintptr_t)k) != 0)
+            bad.fetch_add(1);
+        }
+      };
+      std::thread a(worker), b(worker), c(worker), d(worker);
+      a.join(); b.join(); c.join(); d.join();
+      CHECK(bad.load() == 0, "parallel open/close keeps handles distinct");
     }
     trt_RegCloseKey((u64)(uintptr_t)h32);
     trt_RegCloseKey((u64)(uintptr_t)h2);

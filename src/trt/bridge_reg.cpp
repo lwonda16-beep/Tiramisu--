@@ -105,17 +105,45 @@ struct reg_key {
 };
 
 
-reg_key g_roots[5];
-const char* g_root_names[5] = {"HKEY_CLASSES_ROOT", "HKEY_CURRENT_USER",
-                                "HKEY_LOCAL_MACHINE", "HKEY_USERS",
-                                "HKEY_CURRENT_CONFIG"};
-// Windows' root handle values
-const u32 g_root_handles[5] = {0x80000000u, 0x80000001u, 0x80000002u,
-                               0x80000003u, 0x80000004u};
+// Windows' predefined HKEY values (winreg.h). The old table put
+// HKEY_CURRENT_CONFIG at 0x80000004, but that value is
+// HKEY_PERFORMANCE_DATA; HKCC is 0x80000005. A guest opening HKCC (Source
+// engine does at startup) therefore got ERROR_INVALID_HANDLE (6).
+constexpr int REG_ROOT_COUNT = 7;
+enum {
+  REG_ROOT_CLASSES = 0,
+  REG_ROOT_CURRENT_USER = 1,
+  REG_ROOT_LOCAL_MACHINE = 2,
+  REG_ROOT_USERS = 3,
+  REG_ROOT_CURRENT_CONFIG = 4,
+  REG_ROOT_PERFORMANCE_DATA = 5,
+  REG_ROOT_CURRENT_USER_LOCAL_SETTINGS = 6,
+};
+reg_key g_roots[REG_ROOT_COUNT];
+const char* g_root_names[REG_ROOT_COUNT] = {
+    "HKEY_CLASSES_ROOT",
+    "HKEY_CURRENT_USER",
+    "HKEY_LOCAL_MACHINE",
+    "HKEY_USERS",
+    "HKEY_CURRENT_CONFIG",
+    "HKEY_PERFORMANCE_DATA",
+    "HKEY_CURRENT_USER_LOCAL_SETTINGS"};
+const u32 g_root_handles[REG_ROOT_COUNT] = {
+    0x80000000u, 0x80000001u, 0x80000002u, 0x80000003u,
+    0x80000005u, 0x80000004u, 0x80000007u};
+// HKEY_PERFORMANCE_DATA is a live pseudo-key, not a persisted hive.
+const bool g_root_persistent[REG_ROOT_COUNT] = {
+    true, true, true, true, true, false, true};
 
 reg_key* g_open_keys[REG_MAX_HANDLES];
 u32 g_handle_count = 0;
-// the root handles are 0x80000000..0x80000004 (Windows' fixed values), so
+// Serializes the handle table: a multithreaded guest (Source/Steam use
+// several threads) used to race two opens into the same free slot, which
+// turned a later close into ERROR_INVALID_HANDLE for the other thread.
+std::mutex g_reg_handle_mu;
+std::mutex g_reg_load_mu;
+std::mutex g_reg_write_mu;
+// the root handles are 0x80000000..0x80000007 (Windows' fixed values), so
 // opened keys must start above them or a handle would mean two things
 constexpr u32 REG_FIRST_HANDLE = 0x80000100u;
 
@@ -239,21 +267,34 @@ reg_key* open_path(reg_key* root, const char* path, bool create) {
   return cur;
 }
 
-reg_key* root_for_handle(u64 h) {
-  // Win64 predefined HKEYs are signed LONG constants widened to pointers.
-  // Also accept the zero-extended form used by 32-bit guests.
-  for (int i = 0; i < 5; ++i) {
-    const u64 root = g_root_handles[i];
-    if (h == root || h == (0xffffffff00000000ULL | root))
-      return &g_roots[i];
+// A guest can spell a 32-bit HKEY in either of the forms a compiler emits:
+// the plain value (zero-extended) or the Windows LONG->pointer widening
+// (0xFFFFFFFF8000xxxx). Anything else is not a registry handle.
+bool widened_handle_low(u64 h, u32* low) {
+  const u32 v = (u32)h;
+  if (h == v || h == (u64)(i64)(i32)v) {
+    *low = v;
+    return true;
   }
+  return false;
+}
+
+reg_key* root_for_handle(u64 h) {
+  u32 low = 0;
+  if (!widened_handle_low(h, &low)) return nullptr;
+  for (int i = 0; i < REG_ROOT_COUNT; ++i)
+    if (low == g_root_handles[i]) return &g_roots[i];
+  // HKEY_PERFORMANCE_TEXT / HKEY_PERFORMANCE_NLSTEXT are alternate
+  // spellings of the same live performance pseudo-key.
+  if (low == 0x80000050u || low == 0x80000060u)
+    return &g_roots[REG_ROOT_PERFORMANCE_DATA];
   return nullptr;
 }
 
 // Sign-extended (0xFFFFFFFF8000xxxx) form of an issued handle -> its real value.
 u64 canon_issued_handle(u64 h) {
-  if ((h >> 32) == 0xffffffffULL && (h & 0x80000000ULL)) return h & 0xffffffffULL;
-  return h;
+  u32 low = 0;
+  return widened_handle_low(h, &low) ? low : h;
 }
 
 reg_key* key_for_handle(u64 h) {
@@ -263,12 +304,14 @@ reg_key* key_for_handle(u64 h) {
   // so a guest that round-trips one through a signed 32-bit LONG hands back
   // the sign-extended form. Accept it the way root_for_handle does.
   h = canon_issued_handle(h);
+  std::lock_guard<std::mutex> guard(g_reg_handle_mu);
   if (h >= REG_FIRST_HANDLE && h < REG_FIRST_HANDLE + REG_MAX_HANDLES)
     return g_open_keys[h - REG_FIRST_HANDLE];
   return nullptr;
 }
 
 u64 allocate_handle(reg_key* key) {
+  std::lock_guard<std::mutex> guard(g_reg_handle_mu);
   for (u32 i = 0; i < g_handle_count; ++i) {
     if (g_open_keys[i]) continue;
     g_open_keys[i] = key;
@@ -467,6 +510,7 @@ bool hex_decode(const char* hex, u8* out, size_t cap, u32* size) {
 }
 
 void write_hive() {
+  std::lock_guard<std::mutex> guard(g_reg_write_mu);
   char host[1024];
   host_path_of_hive(host, sizeof(host), 1);
   if (!host[0]) return;
@@ -478,7 +522,8 @@ void write_hive() {
   FILE* f = fopen(tmp.c_str(), "wb");
   if (!f) return;  // keep g_hive_dirty: a later flush retries
   bool ok = fprintf(f, "# tiramisu registry hive v1\n") >= 0;
-  for (int i = 0; ok && i < 5; ++i) {
+  for (int i = 0; ok && i < REG_ROOT_COUNT; ++i) {
+    if (!g_root_persistent[i]) continue;
     // Explicit stack, unbounded: the old 64-entry stack silently dropped
     // subtrees (and their values) once a root grew past it.
     std::vector<reg_key*> stack;
@@ -613,12 +658,24 @@ void seed_registry() {
   seed_sz(dx32, "Version", "4.09.00.0904");
   seed_binary(dx32, "InstalledVersion", installed_version,
               sizeof(installed_version));
+  // HKEY_CURRENT_CONFIG mirrors the CurrentVersion values on Windows; some
+  // engine startup code reads display/profile data through this root.
+  reg_key* hkcc = &g_roots[REG_ROOT_CURRENT_CONFIG];
+  reg_key* cc_cv = open_path(
+      hkcc, "Software\\Microsoft\\Windows\\CurrentVersion", true);
+  seed_sz(cc_cv, "ProductName", "Windows 10 Pro");
+  seed_sz(cc_cv, "CurrentVersion", "6.3");
+  seed_sz(cc_cv, "CurrentBuild", "19045");
+  seed_sz(cc_cv, "DisplayVersion", "22H2");
+  seed_sz(cc_cv, "ProgramFilesDir", "C:\\Program Files");
+  seed_sz(cc_cv, "CommonFilesDir", "C:\\Program Files\\Common Files");
 }
 
 void load_hive() {
+  std::lock_guard<std::mutex> guard(g_reg_load_mu);
   if (g_hive_loaded) return;
   g_hive_loaded = true;
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < REG_ROOT_COUNT; ++i) {
     memset(&g_roots[i], 0, sizeof(g_roots[i]));
     snprintf(g_roots[i].name, sizeof(g_roots[i].name), "%s", g_root_names[i]);
     g_roots[i].is_root = true;
@@ -656,7 +713,7 @@ void load_hive() {
     const char* data_s = f[5];
     if (!root_name || !path || !vname || !type_s || !data_s) continue;
     int ri = -1;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < REG_ROOT_COUNT; ++i)
       if (strcmp(g_root_names[i], root_name) == 0) ri = i;
     if (ri < 0) continue;
     reg_key* key = open_path(&g_roots[ri], path, true);
@@ -715,6 +772,7 @@ void reg_to_utf8(const u16* in, char* out, size_t cap) {
 extern "C" {
 
 void trt_registry_set_hive_path(const u16* guest_path) {
+  std::lock_guard<std::mutex> guard(g_reg_load_mu);
   for (int i = 0; i < 260 && guest_path && guest_path[i]; ++i)
     g_hive_path[i] = guest_path[i];
   g_hive_loaded = false;
@@ -769,13 +827,6 @@ int TRT_GUEST_ABI trt_RegCreateKeyExW(u64 hkey, const u16* subkey, u32 reserved,
   }
   char path[REG_MAX_PATH];
   reg_to_utf8(subkey, path, sizeof(path));
-  if (g_handle_count == REG_MAX_HANDLES) {
-    bool has_free_slot = false;
-    for (u32 i = 0; i < g_handle_count; ++i) {
-      if (!g_open_keys[i]) { has_free_slot = true; break; }
-    }
-    if (!has_free_slot) return REG_ERROR_NOT_ENOUGH_MEMORY;
-  }
   reg_key* existing = path[0] ? open_guest_path(root, path, false, sam) : root;
   reg_key* key = existing;
   if (!key) {
@@ -867,8 +918,11 @@ void free_subtree(reg_key* key) {
     free(key->values);
     key->values = next;
   }
-  for (u32 i = 0; i < g_handle_count; ++i) {
-    if (g_open_keys[i] == key) g_open_keys[i] = nullptr;
+  {
+    std::lock_guard<std::mutex> guard(g_reg_handle_mu);
+    for (u32 i = 0; i < g_handle_count; ++i) {
+      if (g_open_keys[i] == key) g_open_keys[i] = nullptr;
+    }
   }
   free(key);
   g_hive_dirty = true;
@@ -951,6 +1005,7 @@ int TRT_GUEST_ABI trt_RegLoadKeyW(u64 hkey, const u16* subkey, const u16* file) 
 int TRT_GUEST_ABI trt_RegCloseKey(u64 hkey) {
   if (root_for_handle(hkey)) return REG_SUCCESS;
   hkey = canon_issued_handle(hkey);
+  std::lock_guard<std::mutex> guard(g_reg_handle_mu);
   if (hkey < REG_FIRST_HANDLE || hkey - REG_FIRST_HANDLE >= g_handle_count)
     return REG_ERROR_INVALID_HANDLE;
   reg_key*& slot = g_open_keys[hkey - REG_FIRST_HANDLE];
