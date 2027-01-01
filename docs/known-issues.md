@@ -13,9 +13,12 @@ not a guess. Rows are removed only when verified fixed on-device or in the gate.
   Consequence on device: any managed XNA/FNA title dies before its first frame —
   Celeste (Tier S on 0.2.54.0) fails with
   `BadImageFormatException: Could not load file or assembly 'System, Version=4.0.0.0'`
-  and `TerminateProcess(3)`. A rebuilt package without the assert in
-  `tools/pack.sh` must not be published. Evidence: `docs/work-log.md` (2026-12-30);
-  the two release MSIXes compared file-by-file.
+  and `TerminateProcess(3)`. A rebuilt package without the shared
+  `tools/check_mono_layout.sh` assert (all eight facades + `mscorlib` as real
+  MZ/PE files) in `tools/pack.sh` must not be published; the offline
+  `tools/test_mono_facade_gate.sh` is wired into `tools/build-test.sh`.
+  Evidence: `docs/work-log.md` (2026-12-30); the two release MSIXes compared
+  file-by-file.
 
 - **Xbox One / One S / One X: untested on hardware.** The profile path is now
   offline-gated (`tests/test_console_profile`, 69 checks): family table, 5120 MB Dev

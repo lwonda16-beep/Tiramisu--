@@ -88,10 +88,17 @@
   Xbox hardware behavior remains unverified.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
-  (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`
-  are missing, symlinked, or under 64 KB; `tools/pack.sh` repeats the check on the
-  packed MSIX round-trip. Without this, Celeste and every FNA/managed XNA title
-  dies at startup with `BadImageFormatException ('System, Version=4.0.0.0')`.
+  (dereference) and calls the shared `tools/check_mono_layout.sh`, which requires
+  all eight symlinked facades (`System`, `System.Core`, `System.Xml`,
+  `System.Configuration`, `System.Security`, `System.Numerics`, `Mono.Security`,
+  `Mono.Btls.Interface`) plus `mscorlib` to be real non-symlink regular files with
+  valid MZ/PE headers and non-truncated size; `tools/pack.sh` repeats the same
+  check on the packed MSIX round-trip. `tools/test_mono_facade_gate.sh` exercises
+  the checker (symlink, missing-per-facade, corrupt/non-PE and truncated cases)
+  and is now wired into `tools/build-test.sh`. Without this, Celeste and every
+  FNA/managed XNA title dies at startup with
+  `BadImageFormatException ('System, Version=4.0.0.0')`. Offline verification
+  only; a device run with the rebuilt package remains pending.
 - **Docs:** added the 2026-12-30 entry to `docs/work-log.md` and
   corrected the README/known-issues claims that still described Celeste as
   playable on 0.2.71.0.
