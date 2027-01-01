@@ -422,35 +422,35 @@ struct settings_section_def {
 
 inline constexpr std::array<settings_section_def, k_settings_section_count>
     k_settings_section_defs = {{
-        {L"Input",
-         L"Set how the sticks move the pointer and when the controller vibrates.",
+        {L"输入",
+         L"设置摇杆指针的移动方式和手柄振动。",
          13,
          {0, 1, 2, 3, 43, 15, k_pad_swap_sticks_row, k_pad_invert_ly_row,
           k_pad_invert_ry_row, k_pad_swap_triggers_row,
           k_pad_trigger_threshold_row, k_pad_deadzone_row,
           k_pad_sensitivity_row}},
-        {L"Display",
-         L"Adjust frame rate and image quality. Scroll down for streaming and performance overlays.",
+        {L"显示",
+         L"调整帧率和画质。向下滚动可设置串流及性能浮层。",
          15,
          {12, 13, 18, 19, 29, 30, 31, 32, 33, 34, 35, 36, 37, 9, 10}},
-        {L"Appearance",
-         L"Choose a theme and see how game artwork will look on Home.",
+        {L"外观",
+         L"选择主题，预览游戏背景图在主页上的效果。",
          13,
          {22, 23, 25, 24, k_title_background_row, 40, 41, 44, 26, 42, 55, 28, 46}},
-        {L"Audio",
-         L"Choose menu sounds and adjust the delay between game action and audio.",
+        {L"音频",
+         L"选择菜单音效，调整游戏操作与声音之间的延迟。",
          4,
          {45, 54, 16, 20}},
-        {L"Console",
-         L"Steam linking, LAN dashboard, updates and in-game menu.",
+        {L"主机",
+         L"Steam 关联、局域网管理页、更新和游戏内菜单。",
          7,
          {56, 7, 8, 11, 27, 47, 48}},
-        {L"Compatibility",
-         L"Change the Windows version games see, view the memory budget and reuse compiled shaders.",
+        {L"兼容性",
+         L"更改游戏识别到的 Windows 版本、查看内存预算及复用着色器。",
          9,
          {4, 5, 6, 14, 17, 50, 51, 52, 53}},
-        {L"Help & Feedback",
-         L"Send feedback or manage anonymous crash and launch reports.",
+        {L"帮助与反馈",
+         L"发送反馈或管理匿名崩溃与启动报告。",
          3,
          {38, 21, 49}},
     }};
@@ -478,7 +478,7 @@ struct appearance_page {
   int first, end;
 };
 inline constexpr std::array<appearance_page,3> appearance_pages{{
-    {L"Theme",0,4}, {L"Game art",4,8}, {L"Motion",8,13}
+    {L"主题",0,4}, {L"游戏美术",4,8}, {L"动态效果",8,13}
 }};
 static_assert(appearance_pages.back().end==k_settings_section_defs[appearance_section].row_count);
 constexpr int appearance_page_at(int slot) {

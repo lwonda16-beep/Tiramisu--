@@ -11,8 +11,8 @@ struct library_catalog {
   int group=0, order=0;
   std::string query, remembered;
   std::vector<int> indices, slots;
-  static constexpr const wchar_t* groups[]={L"All games",L"Recent",L"Favorites",L"Up next",L"Finished"};
-  static constexpr const wchar_t* sorts[]={L"A–Z",L"Z–A",L"Playtime",L"Last played"};
+  static constexpr const wchar_t* groups[]={L"全部游戏",L"最近游玩",L"收藏",L"待玩",L"已通关"};
+  static constexpr const wchar_t* sorts[]={L"A–Z",L"Z–A",L"游玩时长",L"上次游玩"};
   static constexpr char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   static std::string fold(std::string text) {
     for (auto& c:text) if (c>='A' && c<='Z') c=char(c-'A'+'a');
@@ -95,7 +95,7 @@ inline std::wstring last_played_date(uint64_t when) {
   if (!localtime_r(&stamp,&date)) return {};
 #endif
   wchar_t out[48]{};
-  std::wcsftime(out,48,L"%b %d, %Y",&date);
+  std::wcsftime(out,48,L"%Y年%m月%d日",&date);
   return out;
 }
 }

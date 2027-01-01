@@ -166,11 +166,11 @@ void draw_steam_panel(const steam_screen_layout& l) {
   const float x = l.cnt_x, y = l.cnt_y, w = l.cnt_w;
   fill_rrect(x,y,w,l.cnt_h,sc(12),g_br_stm_panel);
   text_out_line(g_f_h2,x+sx(20),y+sy(10),w-sx(150),sy(40),
-                search ? L"Search Steam" : friends ? L"Steam Friends" : L"Notifications",
+                search ? L"搜索 Steam" : friends ? L"Steam 好友" : L"通知",
                 g_br_stm_white);
   const float close_x = x+w-sx(122);
   fill_rrect(close_x,y+sy(12),sx(102),sy(34),sc(8),g_br_stm_panel_hi);
-  text_out_line(g_f_small,close_x,y+sy(12),sx(102),sy(34),L"Close",g_br_stm_white,
+  text_out_line(g_f_small,close_x,y+sy(12),sx(102),sy(34),L"关闭",g_br_stm_white,
                 DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   if (search) {
     const float qy = y+sy(62);
@@ -179,7 +179,7 @@ void draw_steam_panel(const steam_screen_layout& l) {
                  g_search_editing || g_panel_row < 0 ? g_br_stm_blue_hi : g_br_stm_border,sc(1.5f));
     const auto& query = g_search_editing ? g_search_text : g_submitted_query;
     text_out_line(g_f_body,x+sx(38),qy,w-sx(78),sy(44),
-                  query.empty() ? L"Enter a title or Steam App ID" : query.c_str(),g_br_stm_white,
+                  query.empty() ? L"输入游戏名称或 Steam 应用 ID" : query.c_str(),g_br_stm_white,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
     if (g_search_editing) {
       for (int i=0; i<=search_key_go; ++i) {
@@ -188,12 +188,12 @@ void draw_steam_panel(const steam_screen_layout& l) {
         fill_rrect(key.x,key.y,key.w,key.h,sc(7),selected ? g_br_stm_blue : g_br_stm_panel_hi);
         const wchar_t letter[]{i < search_key_space ? steam_keys[i] : L' ', 0};
         const wchar_t* label = i < search_key_space ? letter :
-            i == search_key_space ? L"Space" : i == search_key_erase ? L"Backspace" : L"Search";
+            i == search_key_space ? L"空格" : i == search_key_erase ? L"退格" : L"搜索";
         text_out_line(g_f_body,key.x,key.y,key.w,key.h,label,g_br_stm_white,
                       DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
       }
       text_out(g_f_small,x+sx(20),y+sy(416),w-sx(40),sy(32),
-               L"Type with a keyboard or choose keys with the controller.",g_br_stm_gray);
+               L"使用键盘输入，或用手柄选择按键。",g_br_stm_gray);
       return;
     }
   }
@@ -203,15 +203,15 @@ void draw_steam_panel(const steam_screen_layout& l) {
   std::wstring status = g_social_status;
   if (search) {
     std::lock_guard<std::mutex> lk(g_search.mutex);
-    if (g_search.busy) status = L"Searching Steam…";
-    else if (!g_search.error.empty()) status = L"Steam Store unavailable. Select the search field to retry.";
-    else if (count == 0) status = L"No games matched your search.";
-    else status = std::to_wstring(count) + L" results";
+    if (g_search.busy) status = L"正在搜索 Steam…";
+    else if (!g_search.error.empty()) status = L"Steam 商店暂不可用。选择搜索框重试。";
+    else if (count == 0) status = L"未找到匹配的游戏。";
+    else status = std::to_wstring(count) + L" 条结果";
   } else if (!g_steam_signed_in) {
-    status = L"Link your Steam account to use this panel.";
+    status = L"请先关联 Steam 账户。";
   } else if (count == 0) {
-    if (friends && g_social_friends_loaded) status = L"Your Steam friends list is empty.";
-    if (!friends && status == L"Connected to Steam") status = L"No new Steam notifications this session.";
+    if (friends && g_social_friends_loaded) status = L"Steam 好友列表为空。";
+    if (!friends && status == L"已连接 Steam") status = L"本次会话暂无新的 Steam 通知。";
   }
   text_out_line(g_f_small,x+sx(20),y+sy(search ? 107 : 68),w-sx(40),sy(22),
                 status.c_str(),g_br_stm_gray,DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -220,7 +220,7 @@ void draw_steam_panel(const steam_screen_layout& l) {
     const float link_y = y+sy(116);
     const float link_x = x+sx(20);
     fill_rrect(link_x,link_y,sx(212),sy(42),sc(8),g_br_stm_blue);
-    text_out_line(g_f_body,link_x,link_y,sx(212),sy(42),L"Link Steam account",
+    text_out_line(g_f_body,link_x,link_y,sx(212),sy(42),L"关联 Steam 账户",
                   g_br_stm_white,DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     return;
   }
@@ -235,13 +235,13 @@ void draw_steam_panel(const steam_screen_layout& l) {
       auto item=matches[i];
       sync_store_item_with_library(item);
       title=utf8_to_wstring(item.title);
-      info=item.installed ? L"Installed" : item.owned ? L"In library" : utf8_to_wstring(item.price_str);
+      info=item.installed ? L"已安装" : item.owned ? L"已入库" : utf8_to_wstring(item.price_str);
     } else if (friends) {
       const auto& f=g_steam_friends[i];
       title=f.persona;
-      info=!f.game_name.empty() ? L"Playing " + f.game_name :
-          f.state == 0 ? L"Offline" : f.state == 3 || f.state == 4 ? L"Away" :
-          f.state == 2 ? L"Busy" : L"Online";
+      info=!f.game_name.empty() ? L"正在玩 " + f.game_name :
+          f.state == 0 ? L"离线" : f.state == 3 || f.state == 4 ? L"离开" :
+          f.state == 2 ? L"忙碌" : L"在线";
     } else {
       title=g_social_notifications[i];
     }

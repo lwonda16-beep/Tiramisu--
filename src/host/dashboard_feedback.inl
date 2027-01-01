@@ -60,22 +60,22 @@ feedback_rect feedback_button(const feedback_rect& panel, int i) {
 
 const wchar_t* feedback_button_label(int i) {
   switch (g_feedback.page) {
-    case feedback_page::failure: return i == 0 ? L"Report this issue" : L"Dismiss";
+    case feedback_page::failure: return i == 0 ? L"反馈此问题" : L"关闭";
     case feedback_page::category: {
-      constexpr const wchar_t* labels[] = {L"Request a feature", L"Report a bug", L"Cancel"};
+      constexpr const wchar_t* labels[] = {L"建议新功能", L"报告问题", L"取消"};
       return labels[i];
     }
     case feedback_page::compose: {
-      constexpr const wchar_t* labels[] = {L"Space", L"Backspace", L"Review", L"Cancel"};
+      constexpr const wchar_t* labels[] = {L"空格", L"退格", L"预览", L"取消"};
       return labels[i - k_feedback_keys];
     }
     case feedback_page::review:
-      if (i == 0) return g_feedback.sending ? L"Sending…" : L"Send feedback";
-      if (i == 1) return L"Edit message";
-      if (g_feedback.result.empty()) return L"Choose game";
-      return g_feedback.attach ? L"Remove launch details" : L"Include launch details";
+      if (i == 0) return g_feedback.sending ? L"正在发送…" : L"发送反馈";
+      if (i == 1) return L"编辑内容";
+      if (g_feedback.result.empty()) return L"选择游戏";
+      return g_feedback.attach ? L"移除启动详情" : L"附上启动详情";
     case feedback_page::games:
-      return i == 0 ? L"No game" : g_games[i - 1].name.c_str();
+      return i == 0 ? L"未选择游戏" : g_games[i - 1].name.c_str();
     default: return L"";
   }
 }
@@ -90,20 +90,20 @@ void draw_feedback() {
   const bool compose = g_feedback.page == feedback_page::compose;
   const bool review = g_feedback.page == feedback_page::review;
   const bool failure = g_feedback.page == feedback_page::failure;
-  const wchar_t* title = failure ? L"Game closed with an error" :
-      review ? (g_feedback.kind == feedback_kind::bug ? L"Review bug report" :
-                                                       L"Review feature request") :
-      g_feedback.page == feedback_page::games ? L"Choose a game" :
-      compose ? (g_feedback.kind == feedback_kind::bug ? L"Report a bug" : L"Request a feature") :
-      L"Send feedback";
+  const wchar_t* title = failure ? L"游戏异常退出" :
+      review ? (g_feedback.kind == feedback_kind::bug ? L"预览问题报告" :
+                                                       L"预览功能建议") :
+      g_feedback.page == feedback_page::games ? L"选择游戏" :
+      compose ? (g_feedback.kind == feedback_kind::bug ? L"报告问题" : L"建议新功能") :
+      L"发送反馈";
   text_out(g_f_h2, x, y + sy(34), w, sy(50), title, g_br_white);
   g_ctx->DrawLine({x, y + sy(93)}, {x + w, y + sy(93)}, g_br_border, sc(1));
-  const wchar_t* description = failure ? L"Send the Tiramisu team a report about this run." :
-      review ? L"Check what will be sent to the Tiramisu team." :
-      g_feedback.page == feedback_page::games ? L"Select the affected game from your library." :
+  const wchar_t* description = failure ? L"向 Tiramisu 团队报告本次运行情况。" :
+      review ? L"检查将发送给 Tiramisu 团队的内容。" :
+      g_feedback.page == feedback_page::games ? L"从游戏库选择出现问题的游戏。" :
       compose ? (g_feedback.kind == feedback_kind::bug ?
-          L"What happened, and what did you expect?" : L"What would you like Tiramisu to do?") :
-      L"Choose what you would like to share with the Tiramisu team.";
+          L"发生了什么？你期望看到什么结果？" : L"你希望 Tiramisu 增加什么功能？") :
+      L"选择要告诉 Tiramisu 团队的内容。";
   text_out(g_f_body, x, y + sy(111), w, sy(40), description, g_br_sub);
 
   if (compose || review) {
@@ -114,7 +114,7 @@ void draw_feedback() {
     if (tail && g_feedback.text[tail] >= 0xdc00 && g_feedback.text[tail] <= 0xdfff) ++tail;
     std::wstring shown = tail ? L"…" : L"";
     shown += g_feedback.text.substr(tail);
-    if (shown.empty()) shown = L"Type or use the on-screen keyboard";
+    if (shown.empty()) shown = L"直接输入或使用屏幕键盘";
     text_out(review ? g_f_small : g_f_body, x + sx(16), box_y + sy(12), w - sx(32), box_h - sy(24),
              shown.c_str(), g_feedback.text.empty() ? g_br_dim : g_br_white);
   }
@@ -139,16 +139,16 @@ void draw_feedback() {
                       result.c_str(), g_br_sub);
       if (review && !g_feedback.launch_id.empty()) {
         text_out(g_f_small, x, details_y + sy(83), w, sy(25),
-                 L"Includes a reference to the existing automatic report.", g_br_dim);
+                 L"包含已有自动报告的引用。", g_br_dim);
       }
     } else if (review) {
       text_out(g_f_small, x, details_y + sy(28), w, sy(27),
-               L"Only the message, category, build and console model will be sent.", g_br_dim);
+               L"仅发送消息、类别、版本和主机型号。", g_br_dim);
     }
   }
   if (g_feedback.page == feedback_page::category) {
     text_out(g_f_body, x, y + sy(187), w, sy(90),
-             L"Feature requests help us prioritize what to build. Bug reports help us reproduce problems.",
+             L"功能建议有助于我们安排开发顺序，问题报告有助于我们重现故障。",
              g_br_sub);
   }
 
@@ -171,9 +171,9 @@ void draw_feedback() {
                   DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
 
-  const wchar_t* hint = compose ? L"X / Enter to review · B / Esc to cancel" :
-      review ? L"Keep account details and passwords out of your report." :
-      L"A / Enter to select · B / Esc to close";
+  const wchar_t* hint = compose ? L"X / Enter 预览 · B / Esc 取消" :
+      review ? L"请勿在报告中填写账户详情或密码。" :
+      L"A / Enter 选择 · B / Esc 关闭";
   text_out_line(g_f_small, x, y + panel.h - sy(45), w, sy(26),
                 g_feedback.notice.empty() ? hint : g_feedback.notice.c_str(),
                 g_feedback.notice.empty() ? g_br_dim : g_br_accent);

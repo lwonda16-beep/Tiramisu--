@@ -54,24 +54,24 @@ enum Interaction {
   interaction_count
 };
 inline constexpr const wchar_t* backgrounds[] = {
-    L"Classic dashboard", L"Aurora Flow",    L"Silk Motion",
-    L"Hyperspeed",        L"Threads",        L"Plasma Orb",
-    L"Lightning",         L"Liquid Ether",   L"Dark Veil",
-    L"Iridescent Chrome", L"Digital Glitch", L"Particle Field",
-    L"Pixelated Flow",    L"Infinite Grid",  L"Gradient Mesh",
-    L"Noise Field",       L"Liquid Metal",   L"Energy Waves",
-    L"Prism Shift",       L"Dither Motion",  L"Vortex"};
+    L"经典主页", L"流动极光",    L"丝绸律动",
+    L"极速穿梭",        L"丝线",        L"等离子球",
+    L"闪电",         L"流动以太",   L"暗幕",
+    L"幻彩铬金", L"数字故障", L"粒子场",
+    L"像素流",    L"无限网格",  L"网状渐变",
+    L"噪点场",       L"液态金属",   L"能量波",
+    L"棱镜变幻",       L"抖动动画",  L"旋涡"};
 inline constexpr const wchar_t* interactions[] = {
-    L"Magnetic buttons",    L"Spotlight cards",    L"Tilted cards",       L"Glare hover",
-    L"Animated border",     L"Elastic navigation", L"Dock magnification", L"Pixel transition",
-    L"Blur reveal",         L"Shiny text",         L"Glitch text",        L"Gradient text",
-    L"Count-up statistics", L"Fluid tabs",         L"Staggered cards",    L"Morphing panels",
-    L"Physics scrolling",   L"Selection ripple",   L"Focus glow",         L"Dynamic glass"};
+    L"磁吸按钮",    L"聚光卡片",    L"倾斜卡片",       L"悬停眩光",
+    L"动态边框",     L"弹性导航", L"图标放大", L"像素切换",
+    L"模糊渐显",         L"闪亮文字",         L"故障文字",        L"渐变文字",
+    L"数字递增", L"流畅标签",         L"卡片依次出现",    L"面板变形",
+    L"惯性滚动",   L"选择波纹",   L"焦点发光",         L"动态玻璃"};
 static_assert(std::size(backgrounds) == background_count &&
               std::size(interactions) == interaction_count);
-inline constexpr const wchar_t* palettes[] = {L"Dashboard tint", L"Moonstone", L"Glacier",
-                                              L"Spectral",       L"Ember",     L"Viridian",
-                                              L"Artist palette"};
+inline constexpr const wchar_t* palettes[] = {L"主界面色调", L"月光石", L"冰川",
+                                              L"幻彩",       L"余烬",     L"翠绿",
+                                              L"艺术调色板"};
 struct Config {
   int effect = classic, palette = 6, speed = 100, intensity = 85, glow = 45, distortion = 50,
       frequency = 100, density = 1024, pixel = 7, reverse = 0, reactive = 1, fps = 30, quality = 1,
@@ -85,27 +85,27 @@ struct Field {
   const wchar_t* label;
 };
 inline constexpr Field fields[] = {
-    {&Config::effect, 0, background_count - 1, 1, L"Background"},
-    {&Config::palette, 0, 6, 1, L"Palette"},
-    {&Config::speed, 10, 200, 10, L"Speed (%)"},
-    {&Config::intensity, 0, 100, 5, L"Intensity (%)"},
-    {&Config::glow, 0, 100, 5, L"Glow (%)"},
-    {&Config::distortion, 0, 100, 5, L"Distortion (%)"},
-    {&Config::frequency, 40, 200, 10, L"Spatial frequency (%)"},
-    {&Config::density, 128, 4096, 128, L"Particle count"},
-    {&Config::pixel, 2, 24, 1, L"Pixel size"},
-    {&Config::reverse, 0, 1, 1, L"Reverse direction"},
-    {&Config::reactive, 0, 1, 1, L"React to input"},
-    {&Config::fps, 15, 60, 15, L"Background FPS"},
-    {&Config::quality, 0, 2, 1, L"Render quality"},
-    {&Config::reduced, 0, 1, 1, L"Reduce motion"},
-    {&Config::spring, 5, 24, 1, L"Spring frequency"},
-    {&Config::damping, 50, 100, 5, L"Spring damping (%)"},
-    {&Config::flags, 0, (1 << interaction_count) - 1, 1, L"Interactions"},
-    {&Config::adaptive, 0, 1, 1, L"Adaptive quality"},
-    {&Config::theme, -1, 12, 1, L"Dashboard theme"},
-    {&Config::lowTint, 0, 8, 1, L"Shadow color"},
-    {&Config::highTint, 0, 8, 1, L"Highlight color"}};
+    {&Config::effect, 0, background_count - 1, 1, L"背景"},
+    {&Config::palette, 0, 6, 1, L"配色"},
+    {&Config::speed, 10, 200, 10, L"速度 (%)"},
+    {&Config::intensity, 0, 100, 5, L"强度 (%)"},
+    {&Config::glow, 0, 100, 5, L"辉光 (%)"},
+    {&Config::distortion, 0, 100, 5, L"扭曲 (%)"},
+    {&Config::frequency, 40, 200, 10, L"空间频率 (%)"},
+    {&Config::density, 128, 4096, 128, L"粒子数量"},
+    {&Config::pixel, 2, 24, 1, L"像素大小"},
+    {&Config::reverse, 0, 1, 1, L"反向播放"},
+    {&Config::reactive, 0, 1, 1, L"响应输入"},
+    {&Config::fps, 15, 60, 15, L"背景帧率"},
+    {&Config::quality, 0, 2, 1, L"渲染质量"},
+    {&Config::reduced, 0, 1, 1, L"减少动态效果"},
+    {&Config::spring, 5, 24, 1, L"弹簧频率"},
+    {&Config::damping, 50, 100, 5, L"弹簧阻尼 (%)"},
+    {&Config::flags, 0, (1 << interaction_count) - 1, 1, L"交互"},
+    {&Config::adaptive, 0, 1, 1, L"自适应画质"},
+    {&Config::theme, -1, 12, 1, L"主界面主题"},
+    {&Config::lowTint, 0, 8, 1, L"阴影颜色"},
+    {&Config::highTint, 0, 8, 1, L"高光颜色"}};
 inline void validate(Config& c) {
   for (auto& f : fields) c.*f.member = std::clamp(c.*f.member, f.lo, f.hi);
 }

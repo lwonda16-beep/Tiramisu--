@@ -20,7 +20,7 @@ void draw_motion_panel() {
     }
   }
   draw_surface(sx(panel_x), sy(panel_y), sx(panel_w), sy(630), 22);
-  text_out(g_f_h2, sx(panel_x + 25), sy(139), sx(450), sy(48), L"Animations", g_br_white);
+  text_out(g_f_h2, sx(panel_x + 25), sy(139), sx(450), sy(48), L"动画", g_br_white);
   for (int i = 0; i < 5; i++) {
     float x = panel_x + 15 + i * 104;
     if (ed.tab == i)
@@ -50,12 +50,12 @@ void draw_motion_panel() {
       draw_primary_control(sx(x), sy(636), sx(238), sy(42));
     else
       fill_rrect(sx(x), sy(636), sx(238), sy(42), sc(21), g_br_glass2);
-    text_out_line(g_f_nav, sx(x), sy(636), sx(238), sy(42), j ? L"Cancel" : L"Apply",
+    text_out_line(g_f_nav, sx(x), sy(636), sx(238), sy(42), j ? L"取消" : L"应用",
                   j ? g_br_white : g_br_ink, DWRITE_TEXT_ALIGNMENT_CENTER,
                   DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
   text_out_line(
       g_f_small, sx(panel_x + 24), sy(694), sx(panel_w - 48), sy(32),
-      ed.message.empty() ? L"X   Tabs      ← →   Adjust      B / Esc   Cancel" : ed.message.c_str(),
+      ed.message.empty() ? L"X   切换标签      ← →   调整      B / Esc   取消" : ed.message.c_str(),
       g_br_dim);
 }

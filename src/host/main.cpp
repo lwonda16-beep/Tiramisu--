@@ -990,7 +990,7 @@ void cycle_selected_exe(int idx, int delta) {
   auto& ge = g_games[idx];
   const int n = static_cast<int>(ge.exes.size());
   if (n <= 1) {
-    longan::ui_toast(L"Only one executable in " + u82ws(ge.name), 2.2f);
+    longan::ui_toast(L"只有一个可执行文件，所在位置 " + u82ws(ge.name), 2.2f);
     return;
   }
   ge.exe_idx = (ge.exe_idx + n + delta) % n;
@@ -1009,7 +1009,23 @@ void cycle_selected_exe(int idx, int delta) {
   }
   ge.compat = compat;
   ++g_games_revision;
-  longan::ui_toast(L"Switched exe: " + u82ws(ge.exe), 2.5f);
+  longan::ui_toast(L"已切换程序：" + u82ws(ge.exe), 2.5f);
+}
+
+// Localize only displayed option names. Profile and INI values remain stable.
+static std::wstring option_text(const std::string& value) {
+  if (value == "controller") return L"手柄";
+  if (value == "kbm") return L"键盘和鼠标";
+  if (value == "pad2kbm") return L"手柄模拟键鼠";
+  if (value == "auto") return L"自动";
+  if (value == "on") return L"开启";
+  if (value == "off") return L"关闭";
+  if (value == "integer") return L"整数缩放";
+  if (value == "fsr1") return L"FSR 1";
+  if (value == "rcas") return L"RCAS";
+  if (value == "default") return L"默认";
+  if (value == "vanilla") return L"原版";
+  return u82ws(value);
 }
 
 void cycle_selected_input(int idx) {
@@ -1026,7 +1042,7 @@ void cycle_selected_input(int idx) {
     std::ofstream inf(ge.dir + "\\tiramisu_input.txt", std::ios::binary);
     if (inf) inf << ge.input_mode << "\n";
   }
-  longan::ui_toast(u82ws(ge.name + " input -> " + ge.input_mode), 2.5f);
+  longan::ui_toast(u82ws(ge.name) + L" 输入模式：" + option_text(ge.input_mode), 2.5f);
 }
 
 void cycle_selected_mods(int idx) {
@@ -1046,12 +1062,12 @@ void cycle_selected_mods(int idx) {
   longan::mod_mgr_set_profile(g_local_state, ge.dir, ge.name, next_prof);
   g_mod_badge_dirty.store(true);
   longan::mod_mgr_load_state(g_local_state, ge.dir, ge.name, &st);
-  std::string msg = ge.name + " mods -> " + st.active_profile;
+  std::string msg = ge.name + " 模组配置：" + (st.active_profile=="vanilla" ? "原版" : st.active_profile=="default" ? "默认" : st.active_profile);
   if (_stricmp(st.active_profile.c_str(), "vanilla") == 0) {
-    msg += " (all disabled)";
+    msg += "（已全部禁用）";
   } else {
     msg += " (" + std::to_string(st.enabled_count()) + "/" +
-           std::to_string(st.mods.size()) + " active)";
+           std::to_string(st.mods.size()) + " 个已启用)";
   }
   longan::ui_toast(u82ws(msg), 2.8f);
 }
@@ -3173,20 +3189,20 @@ const wchar_t* k_input_choices[4] = {L"auto", L"controller", L"kbm",
                                      L"pad2kbm"};
 const wchar_t* k_cap_choices[4] = {L"0", L"30", L"60", L"120"};
 const wchar_t* k_theme_choices[] = {
-    L"Champagne", L"Azure", L"Crimson", L"Emerald",
-    L"Ultraviolet", L"Sunset", L"Sakura", L"Ghost", L"Graphite", L"Christmas", L"Halloween", L"Midnight", L"Northern Lights"};
-const wchar_t* k_pack_choices[] = {L"Glass", L"Velvet", L"Silent"};
-const wchar_t* k_title_background_choices[] = {L"Off", L"Banner", L"Full screen"};
+    L"香槟金", L"蔚蓝", L"绯红", L"翡翠绿",
+    L"紫罗兰", L"落日", L"樱花", L"幽灵白", L"石墨灰", L"圣诞节", L"万圣节", L"午夜", L"北极光"};
+const wchar_t* k_pack_choices[] = {L"玻璃", L"丝绒", L"静音"};
+const wchar_t* k_title_background_choices[] = {L"关闭", L"横幅", L"全屏"};
 const wchar_t* k_bg_style_choices[] = {
-    L"Waves", L"Gradient", L"Solid", L"Aurora",
-    L"Starfield", L"Particles", L"Plasma", L"Neon Grid", L"Custom wallpaper"};
+    L"波浪", L"渐变", L"纯色", L"极光",
+    L"星空", L"粒子", L"等离子", L"霓虹网格", L"自定义壁纸"};
 const wchar_t* k_tfx_mode_choices[4] = {L"auto", L"fsr1", L"integer", L"rcas"};
 const wchar_t* k_tfx_fg_choices[3] = {L"off", L"auto", L"on"};
 const wchar_t* k_tfx_res_choices[4] = {
-    L"720p (1280x720)", L"900p (1600x900)", L"540p (960x540)", L"Native (0x0)"};
+    L"720p (1280x720)", L"900p (1600x900)", L"540p (960x540)", L"原生 (0x0)"};
 const wchar_t* k_record_res_choices[4] = {
-    L"Native (0x0)", L"1080p (1920x1080)", L"720p (1280x720)", L"480p (854x480)"};
-const wchar_t* k_record_fps_choices[3] = {L"Present", L"30", L"60"};
+    L"原生 (0x0)", L"1080p (1920x1080)", L"720p (1280x720)", L"480p (854x480)"};
+const wchar_t* k_record_fps_choices[3] = {L"跟随游戏", L"30", L"60"};
 
 void sync_settings_rows() {
   const auto s = longan::settings_get_global();
@@ -3203,7 +3219,7 @@ void sync_settings_rows() {
   };
   int i = 0;
   // 0 default input
-  wcscpy(g_set_rows[i].label, L"Default input mode");
+  wcscpy(g_set_rows[i].label, L"默认输入模式");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   int ci = 0;
@@ -3213,65 +3229,65 @@ void sync_settings_rows() {
   g_set_rows[i].value[63] = 0;
   ++i;
   // 1 mouse speed
-  wcscpy(g_set_rows[i].label, L"Controller cursor speed");
+  wcscpy(g_set_rows[i].label, L"手柄指针速度");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.mouse_speed);
   ++i;
   // 2 wheel speed
-  wcscpy(g_set_rows[i].label, L"Controller scroll speed");
+  wcscpy(g_set_rows[i].label, L"手柄滚动速度");
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.wheel_speed);
   ++i;
   // 3 vibration
-  wcscpy(g_set_rows[i].label, L"Controller vibration");
+  wcscpy(g_set_rows[i].label, L"手柄振动");
   set_bool(g_set_rows[i], s.pad_vibration);
   ++i;
   // 4 OS personality
-  wcscpy(g_set_rows[i].label, L"Reported Windows version");
+  wcscpy(g_set_rows[i].label, L"向游戏报告的 Windows 版本");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = false;
   swprintf(g_set_rows[i].value, 64, L"%d.%d.%d", s.os_major, s.os_minor,
            s.os_build);
   ++i;
   // 5 Win11 personality
-  wcscpy(g_set_rows[i].label, L"Windows 11 personality");
+  wcscpy(g_set_rows[i].label, L"模拟 Windows 11");
   set_bool(g_set_rows[i], s.win11_personality);
   ++i;
   // 6 write watch
-  wcscpy(g_set_rows[i].label, L"Write-watch GC support");
+  wcscpy(g_set_rows[i].label, L"垃圾回收写入跟踪");
   set_bool(g_set_rows[i], s.write_watch);
   ++i;
   // 7 steam auth
-  wcscpy(g_set_rows[i].label, L"Steam account linking");
+  wcscpy(g_set_rows[i].label, L"关联 Steam 账户");
   set_bool(g_set_rows[i], s.steam_auth);
   ++i;
   // 8 show QR
-  wcscpy(g_set_rows[i].label, L"Show QR / LAN link on TV");
+  wcscpy(g_set_rows[i].label, L"在电视上显示二维码和局域网地址");
   set_bool(g_set_rows[i], s.show_qr);
   ++i;
   // 9 FPS overlay
-  wcscpy(g_set_rows[i].label, L"Show FPS counter");
+  wcscpy(g_set_rows[i].label, L"显示帧率");
   set_bool(g_set_rows[i], s.show_fps);
   ++i;
   // 10 sysinfo overlay
-  wcscpy(g_set_rows[i].label, L"Show system specs overlay");
+  wcscpy(g_set_rows[i].label, L"显示系统信息浮层");
   set_bool(g_set_rows[i], s.show_sysinfo);
   ++i;
   // 11 quick menu
-  wcscpy(g_set_rows[i].label, L"Shift+Tab quick menu");
+  wcscpy(g_set_rows[i].label, L"Shift+Tab 快捷菜单");
   set_bool(g_set_rows[i], s.quick_menu_enabled);
   ++i;
   // 12 vsync
-  wcscpy(g_set_rows[i].label, L"VSync");
+  wcscpy(g_set_rows[i].label, L"垂直同步");
   set_bool(g_set_rows[i], s.vsync);
   ++i;
   // 13 frame rate cap
-  wcscpy(g_set_rows[i].label, L"Frame rate cap");
+  wcscpy(g_set_rows[i].label, L"帧率上限");
   set_cap(g_set_rows[i], s.frame_rate_cap);
   ++i;
   // 14 memory budget (read-only; keep the stable row index)
-  wcscpy(g_set_rows[i].label, L"Game memory budget");
+  wcscpy(g_set_rows[i].label, L"游戏内存预算");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = false;
   {
@@ -3279,7 +3295,7 @@ void sync_settings_rows() {
     const bool profile_lower = s.memory_budget_mb > 0 &&
                                s.memory_budget_mb < longan::k_console_memory_budget_mb &&
                                mb == static_cast<unsigned>(s.memory_budget_mb);
-    const wchar_t* source = profile_lower ? L"from settings" : L"set by Xbox";
+    const wchar_t* source = profile_lower ? L"来自设置" : L"由 Xbox 限定";
     if (mb >= 1000)
       swprintf(g_set_rows[i].value, 64, L"%u,%03u MB (%ls)", mb / 1000, mb % 1000, source);
     else
@@ -3287,81 +3303,81 @@ void sync_settings_rows() {
   }
   ++i;
   // 15 input deadzone
-  wcscpy(g_set_rows[i].label, L"Controller stick deadzone (%)");
+  wcscpy(g_set_rows[i].label, L"手柄摇杆死区 (%)");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.input_deadzone);
   ++i;
   // 16 audio buffer
-  wcscpy(g_set_rows[i].label, L"Audio buffer latency (ms)");
+  wcscpy(g_set_rows[i].label, L"音频缓冲延迟（毫秒）");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.audio_buffer_ms);
   ++i;
   // 17 shader cache
-  wcscpy(g_set_rows[i].label, L"Shader compile cache");
+  wcscpy(g_set_rows[i].label, L"着色器编译缓存");
   set_bool(g_set_rows[i], s.shader_cache);
   ++i;
   // 18 resolution scale
-  wcscpy(g_set_rows[i].label, L"Resolution scale (%)");
+  wcscpy(g_set_rows[i].label, L"分辨率比例 (%)");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.resolution_scale);
   ++i;
   // 19 texture quality
-  static const wchar_t* k_tex_choices[4] = {L"Low", L"Medium", L"High", L"Ultra"};
-  wcscpy(g_set_rows[i].label, L"Texture quality");
+  static const wchar_t* k_tex_choices[4] = {L"低", L"中", L"高", L"极高"};
+  wcscpy(g_set_rows[i].label, L"纹理质量");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   wcscpy(g_set_rows[i].value, k_tex_choices[std::clamp(s.texture_quality, 0, 3)]);
   ++i;
   // 20 FMOD FSB5 decode
-  wcscpy(g_set_rows[i].label, L"FMOD FSB5 audio decode");
+  wcscpy(g_set_rows[i].label, L"FMOD FSB5 音频解码");
   set_bool(g_set_rows[i], s.fsb_decode);
   ++i;
   // 21 Anonymous crash & launch telemetry
-  wcscpy(g_set_rows[i].label, L"Anonymous crash & launch reports");
+  wcscpy(g_set_rows[i].label, L"匿名崩溃与启动报告");
   set_bool(g_set_rows[i], s.crash_report);
   ++i;
   // 22 Color theme
-  wcscpy(g_set_rows[i].label, L"Color theme");
+  wcscpy(g_set_rows[i].label, L"颜色主题");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   wcscpy(g_set_rows[i].value, k_theme_choices[std::clamp(longan::motion::theme_index(s.theme_preset), 0, int(std::size(k_theme_choices))-1)]);
   ++i;
   // 23 Background style
-  wcscpy(g_set_rows[i].label, L"Theme background");
+  wcscpy(g_set_rows[i].label, L"主题背景");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   wcscpy(g_set_rows[i].value, k_bg_style_choices[std::clamp(s.bg_style, 0, longan::custom_wallpaper)]);
   ++i;
   // 24 Background brightness
-  wcscpy(g_set_rows[i].label, L"Background brightness (%)");
+  wcscpy(g_set_rows[i].label, L"背景亮度 (%)");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.bg_brightness);
   ++i;
   // 25 Background animation
-  wcscpy(g_set_rows[i].label, L"Background animation");
+  wcscpy(g_set_rows[i].label, L"背景动画");
   set_bool(g_set_rows[i], s.bg_motion);
   ++i;
-  wcscpy(g_set_rows[i].label, L"Motion editor");
-  wcscpy(g_set_rows[i].value, L"Open");
+  wcscpy(g_set_rows[i].label, L"动画编辑器");
+  wcscpy(g_set_rows[i].value, L"打开");
   g_set_rows[i].is_choice = true;
   ++i;
   // 27 Check for updates
-  wcscpy(g_set_rows[i].label, L"Check for updates");
+  wcscpy(g_set_rows[i].label, L"检查更新");
   set_bool(g_set_rows[i], s.check_for_updates);
   ++i;
-  wcscpy(g_set_rows[i].label, L"Play startup animation");
+  wcscpy(g_set_rows[i].label, L"播放启动动画");
   set_bool(g_set_rows[i], s.startup_animation);
   ++i;
   // 29 TFX upscaling toggle
-  wcscpy(g_set_rows[i].label, L"TFX Upscaling (FSR 1)");
+  wcscpy(g_set_rows[i].label, L"TFX 放大 (FSR 1)");
   set_bool(g_set_rows[i], s.tfx_upscale);
   ++i;
   // 30 TFX mode
-  wcscpy(g_set_rows[i].label, L"TFX Upscale mode");
+  wcscpy(g_set_rows[i].label, L"TFX 放大模式");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   {
@@ -3372,7 +3388,7 @@ void sync_settings_rows() {
   }
   ++i;
   // 31 TFX internal resolution
-  wcscpy(g_set_rows[i].label, L"TFX internal resolution");
+  wcscpy(g_set_rows[i].label, L"TFX 内部分辨率");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   if (s.tfx_internal_width == 0 || s.tfx_internal_height == 0) {
@@ -3388,13 +3404,13 @@ void sync_settings_rows() {
   }
   ++i;
   // 32 TFX RCAS sharpness
-  wcscpy(g_set_rows[i].label, L"TFX RCAS sharpness (%)");
+  wcscpy(g_set_rows[i].label, L"TFX RCAS 锐化强度 (%)");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d", s.tfx_sharpness);
   ++i;
   // 33 TFX Frame Generation
-  wcscpy(g_set_rows[i].label, L"TFX Frame Generation");
+  wcscpy(g_set_rows[i].label, L"TFX 帧生成");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   {
@@ -3405,11 +3421,11 @@ void sync_settings_rows() {
   }
   ++i;
   // 34 Live stream (issue #16, video only)
-  wcscpy(g_set_rows[i].label, L"LAN live video stream");
+  wcscpy(g_set_rows[i].label, L"局域网视频串流");
   set_bool(g_set_rows[i], s.record_enabled);
   ++i;
   // 35 Stream resolution
-  wcscpy(g_set_rows[i].label, L"Stream resolution");
+  wcscpy(g_set_rows[i].label, L"串流分辨率");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   if (s.record_width == 0 || s.record_height == 0) {
@@ -3425,14 +3441,14 @@ void sync_settings_rows() {
   }
   ++i;
   // 36 Stream bitrate, shown in Mbps (settings store bps)
-  wcscpy(g_set_rows[i].label, L"Stream bitrate (Mbps)");
+  wcscpy(g_set_rows[i].label, L"串流码率 (Mbps)");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
   g_set_rows[i].is_int = true;
   swprintf(g_set_rows[i].value, 64, L"%d",
            (s.record_bitrate_bps + 500000) / 1000000);
   ++i;
   // 37 Stream frame rate
-  wcscpy(g_set_rows[i].label, L"Stream frame rate");
+  wcscpy(g_set_rows[i].label, L"串流帧率");
   g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = true;
   g_set_rows[i].is_int = false;
   {
@@ -3443,36 +3459,36 @@ void sync_settings_rows() {
   }
   ++i;
   g_set_rows[longan::k_feedback_setting_row] = {};
-  wcscpy(g_set_rows[i].label, L"Send feedback");
-  wcscpy(g_set_rows[i].value, L"Open");
+  wcscpy(g_set_rows[i].label, L"发送反馈");
+  wcscpy(g_set_rows[i].value, L"打开");
   ++i;
   auto& art = g_set_rows[longan::k_title_background_row];
   art = {};
-  wcscpy(art.label, L"Title background");
+  wcscpy(art.label, L"游戏背景图");
   wcscpy(art.value, k_title_background_choices[std::clamp(s.title_background, 0, 2)]);
   art.is_choice = true;
   g_set_rows[40] = {};
-  wcscpy(g_set_rows[40].label, L"Artwork motion");
+  wcscpy(g_set_rows[40].label, L"背景图动态效果");
   set_bool(g_set_rows[40], s.art_drift);
   g_set_rows[41] = {};
-  wcscpy(g_set_rows[41].label, L"Match artwork colors");
+  wcscpy(g_set_rows[41].label, L"匹配背景图颜色");
   set_bool(g_set_rows[41], s.art_accent);
   g_set_rows[42] = {};
-  wcscpy(g_set_rows[42].label, L"Idle gallery");
+  wcscpy(g_set_rows[42].label, L"闲置画廊");
   set_bool(g_set_rows[42], s.idle_gallery);
   g_set_rows[43] = {};
-  wcscpy(g_set_rows[43].label, L"Navigation vibration");
+  wcscpy(g_set_rows[43].label, L"导航振动");
   set_bool(g_set_rows[43], s.nav_haptics);
   g_set_rows[44] = {};
-  wcscpy(g_set_rows[44].label, L"Artwork dimming (%)");
+  wcscpy(g_set_rows[44].label, L"背景图调暗幅度 (%)");
   g_set_rows[44].is_int = true;
   swprintf(g_set_rows[44].value, 64, L"%d", s.art_dim);
   g_set_rows[45] = {};
-  wcscpy(g_set_rows[45].label, L"Dashboard sounds");
+  wcscpy(g_set_rows[45].label, L"主界面音效");
   g_set_rows[45].is_choice = true;
   wcscpy(g_set_rows[45].value, k_pack_choices[std::clamp(s.sound_pack, 0, 2)]);
   g_set_rows[46] = {};
-  wcscpy(g_set_rows[46].label, L"Short startup");
+  wcscpy(g_set_rows[46].label, L"简短启动动画");
   set_bool(g_set_rows[46], s.quick_intro);
   auto toggle = [&](int id,const wchar_t* name,bool enabled) {
     auto& row = g_set_rows[id];
@@ -3487,46 +3503,46 @@ void sync_settings_rows() {
     row.is_int = true;
     swprintf(row.value,64,L"%d",value);
   };
-  toggle(47,L"Allow game mods",s.mods_enabled);
-  toggle(48,L"Install on Dev Drive",s.dev_drive_games);
-  number(49,L"Console log lines",s.log_lines);
-  number(50,L"Deferred memory (MB)",s.deferred_vmem_threshold_mb);
-  toggle(51,L"Frame generation depth",!s.tfx_disable_depth);
-  toggle(52,L"Preserve game HUD",!s.tfx_disable_hud);
-  toggle(53,L"Camera compensation",!s.tfx_disable_camera);
-  number(54,L"Menu volume (%)",s.menu_volume);
-  number(55,L"Idle delay (seconds)",s.idle_seconds);
-  toggle(56,L"24-hour clock",s.clock_24h);
+  toggle(47,L"允许游戏模组",s.mods_enabled);
+  toggle(48,L"安装到开发者驱动器",s.dev_drive_games);
+  number(49,L"主机日志行数",s.log_lines);
+  number(50,L"延迟提交内存 (MB)",s.deferred_vmem_threshold_mb);
+  toggle(51,L"帧生成深度辅助",!s.tfx_disable_depth);
+  toggle(52,L"保留游戏界面",!s.tfx_disable_hud);
+  toggle(53,L"镜头补偿",!s.tfx_disable_camera);
+  number(54,L"菜单音量 (%)",s.menu_volume);
+  number(55,L"闲置等待时间（秒）",s.idle_seconds);
+  toggle(56,L"24 小时制",s.clock_24h);
   // 57-63 controller remap (guest-facing; dashboard nav is not remapped)
   auto& swap_sticks = g_set_rows[longan::k_pad_swap_sticks_row];
   swap_sticks = {};
-  wcscpy(swap_sticks.label, L"Swap sticks in games");
+  wcscpy(swap_sticks.label, L"游戏内交换左右摇杆");
   set_bool(swap_sticks, s.pad_swap_sticks);
   auto& invert_ly = g_set_rows[longan::k_pad_invert_ly_row];
   invert_ly = {};
-  wcscpy(invert_ly.label, L"Invert left stick Y in games");
+  wcscpy(invert_ly.label, L"游戏内反转左摇杆 Y 轴");
   set_bool(invert_ly, s.pad_invert_ly);
   auto& invert_ry = g_set_rows[longan::k_pad_invert_ry_row];
   invert_ry = {};
-  wcscpy(invert_ry.label, L"Invert right stick Y in games");
+  wcscpy(invert_ry.label, L"游戏内反转右摇杆 Y 轴");
   set_bool(invert_ry, s.pad_invert_ry);
   auto& swap_triggers = g_set_rows[longan::k_pad_swap_triggers_row];
   swap_triggers = {};
-  wcscpy(swap_triggers.label, L"Swap triggers in games");
+  wcscpy(swap_triggers.label, L"游戏内交换扳机");
   set_bool(swap_triggers, s.pad_swap_triggers);
   auto& trig_threshold = g_set_rows[longan::k_pad_trigger_threshold_row];
   trig_threshold = {};
-  wcscpy(trig_threshold.label, L"Trigger threshold (0 = off)");
+  wcscpy(trig_threshold.label, L"扳机阈值（0 关闭）");
   trig_threshold.is_int = true;
   swprintf(trig_threshold.value, 64, L"%d", s.pad_trigger_threshold);
   auto& pad_deadzone = g_set_rows[longan::k_pad_deadzone_row];
   pad_deadzone = {};
-  wcscpy(pad_deadzone.label, L"Pad deadzone in games (%)");
+  wcscpy(pad_deadzone.label, L"游戏内摇杆死区 (%)");
   pad_deadzone.is_int = true;
   swprintf(pad_deadzone.value, 64, L"%d", s.pad_deadzone);
   auto& pad_sensitivity = g_set_rows[longan::k_pad_sensitivity_row];
   pad_sensitivity = {};
-  wcscpy(pad_sensitivity.label, L"Stick sensitivity in games (%)");
+  wcscpy(pad_sensitivity.label, L"游戏内摇杆灵敏度 (%)");
   pad_sensitivity.is_int = true;
   swprintf(pad_sensitivity.value, 64, L"%d", s.pad_sensitivity);
   g_set_count = longan::k_settings_total_rows;
@@ -3593,9 +3609,9 @@ void apply_setting_row(longan::host_settings& s, int i, const longan::ui_setting
   else if (i == 17) s.shader_cache = (wcscmp(r.value, L"1") == 0);
   else if (i == 18) s.resolution_scale = _wtoi(r.value);
   else if (i == 19) {
-    if (wcscmp(r.value, L"Low") == 0) s.texture_quality = 0;
-    else if (wcscmp(r.value, L"Medium") == 0) s.texture_quality = 1;
-    else if (wcscmp(r.value, L"Ultra") == 0) s.texture_quality = 3;
+    if (wcscmp(r.value, L"低") == 0) s.texture_quality = 0;
+    else if (wcscmp(r.value, L"中") == 0) s.texture_quality = 1;
+    else if (wcscmp(r.value, L"极高") == 0) s.texture_quality = 3;
     else s.texture_quality = 2;
   } else if (i == 20) s.fsb_decode = (wcscmp(r.value, L"1") == 0);
   else if (i == 21) s.crash_report = (wcscmp(r.value, L"1") == 0);
@@ -3658,14 +3674,14 @@ void apply_settings_rows() {
   if (!longan::settings_store(s, g_local_state)) {
     sync_settings_rows();
     longan::ui_set_settings(g_set_rows, g_set_count, g_set_selected);
-    longan::ui_toast(L"Could not save settings. Check free storage.", 4.0f);
+    longan::ui_toast(L"无法保存设置，请检查剩余空间。", 4.0f);
     return;
   }
   if (g_set_selected==22 && longan::motion::session.applied.theme>=0) {
     auto current=longan::motion::session.applied;
     current.theme=-1;
     if (longan::motion::write_config(0,current)) longan::motion::session.applied=current;
-    else longan::ui_toast(L"Motion preset still controls the color theme.",3.f);
+    else longan::ui_toast(L"颜色主题仍由动画预设控制。",3.f);
   }
   const auto& appearance=longan::k_settings_section_defs[longan::appearance_section];
   const auto end=appearance.rows.begin()+appearance.row_count;
@@ -3673,7 +3689,7 @@ void apply_settings_rows() {
   if (!visual) apply_bridge_launch_settings();
   sync_settings_rows();
   longan::ui_set_settings(g_set_rows, g_set_count, g_set_selected);
-  if (!visual) longan::ui_toast(L"Settings saved", 2.0f);
+  if (!visual) longan::ui_toast(L"已保存设置", 2.0f);
   longan::log_line("settings: saved from the TV dashboard");
 }
 
@@ -3683,14 +3699,14 @@ void reset_all_settings() {
   if (!longan::settings_store(def, g_local_state)) {
     sync_settings_rows();
     longan::ui_set_settings(g_set_rows, g_set_count, g_set_selected);
-    longan::ui_toast(L"Could not save settings. Check free storage.", 4.0f);
+    longan::ui_toast(L"无法保存设置，请检查剩余空间。", 4.0f);
     return;
   }
   longan::telemetry_purge_queue(g_local_state);
   apply_bridge_launch_settings();
   sync_settings_rows();
   longan::ui_set_settings(g_set_rows, g_set_count, g_set_selected);
-  longan::ui_toast(L"All settings reset to defaults", 2.8f);
+  longan::ui_toast(L"所有设置已恢复默认值", 2.8f);
   longan::log_line("settings: reset to defaults");
 }
 
@@ -3703,7 +3719,7 @@ void request_settings_reset() {
     return;
   }
   confirm_until = now + 5000;
-  longan::ui_toast(L"Select Restore defaults again to confirm", 4.0f);
+  longan::ui_toast(L"再次选择恢复默认设置以确认", 4.0f);
 }
 
 
@@ -3723,7 +3739,7 @@ bool edit_setting_row(int dir) {
     return true;
   }
   if (r.is_choice) {
-    static const wchar_t* k_tex_choices[4] = {L"Low", L"Medium", L"High", L"Ultra"};
+    static const wchar_t* k_tex_choices[4] = {L"低", L"中", L"高", L"极高"};
     const wchar_t** list = k_input_choices;
     int count = 4;
     if (g_set_selected == 13) { list = k_cap_choices; count = 4; }
@@ -4212,20 +4228,20 @@ struct tiramisu_host
 
   void trigger_steam_item_action(unsigned app_id) {
     if (!app_id) {
-      longan::ui_toast(L"Select a Steam title first", 2.5f);
+      longan::ui_toast(L"请先选择一款 Steam 游戏", 2.5f);
       return;
     }
     const auto items = longan::steam_client_items();
     const auto found = std::find_if(items.begin(), items.end(),
         [app_id](const auto& item) { return item.app_id == app_id; });
     if (found == items.end()) {
-      longan::ui_toast(L"Selected Steam title is no longer in the list", 2.5f);
+      longan::ui_toast(L"所选 Steam 游戏已不在列表中", 2.5f);
       return;
     }
     const auto& it = *found;
     if (it.downloading || it.queued) {
       if (longan::steam_client_cancel_download(app_id))
-        longan::ui_toast(L"Steam download cancellation requested", 2.5f);
+        longan::ui_toast(L"已请求取消 Steam 下载", 2.5f);
       return;
     }
     if (it.installed) {
@@ -4233,7 +4249,7 @@ struct tiramisu_host
       if (install.app_id != app_id || install.state != longan::steam_install_state::ready) {
         longan::steam_client_rescan_local();
         rescan_games_root_only("steam");
-        longan::ui_toast(L"Steam install is incomplete or its executable is missing", 4.0f);
+        longan::ui_toast(L"Steam 游戏安装不完整或缺少可执行文件", 4.0f);
         return;
       }
       const auto matches_install = [&](const game_entry& game) {
@@ -4268,15 +4284,15 @@ struct tiramisu_host
       g_pending_launch = {launch_name, it.install_dir, install.executable};
       // The launch chime is the loader's opening cue (launch_stage.h), fired
       // once when the loader actually opens, so every entry point sounds the same.
-      longan::ui_toast(L"Launching " + u82ws(launch_name) + L"…", 3.0f);
+      longan::ui_toast(L"正在启动 " + u82ws(launch_name) + L"…", 3.0f);
     } else if (!it.downloading) {
       if (!longan::steam_client_account().signed_in) {
-        longan::ui_toast(L"Sign in with Steam to install this game", 3.0f);
+        longan::ui_toast(L"请登录 Steam 后安装此游戏", 3.0f);
         return;
       }
       if (!longan::steam_client_download_app(
               it.app_id, []() { g_steam_needs_rescan.store(true); }))
-        longan::ui_toast(L"Could not queue Steam install", 3.0f);
+        longan::ui_toast(L"无法将 Steam 游戏加入安装队列", 3.0f);
     }
   }
 
@@ -4289,16 +4305,16 @@ struct tiramisu_host
         break;
       case longan::ui_click_type::steam_qr:
         steam_begin();
-        longan::ui_toast(L"Generating Steam Mobile QR code…", 2.5f);
+        longan::ui_toast(L"正在生成 Steam 手机登录二维码…", 2.5f);
         break;
       case longan::ui_click_type::steam_sign_out:
         longan::steam_client_sign_out();
-        longan::ui_toast(L"Signed out of Steam", 2.5f);
+        longan::ui_toast(L"已退出 Steam", 2.5f);
         break;
       case longan::ui_click_type::steam_refresh:
         longan::steam_client_refresh_remote(
             []() { g_steam_needs_rescan.store(true); });
-        longan::ui_toast(L"Refreshing Steam library…", 2.4f);
+        longan::ui_toast(L"正在刷新 Steam 游戏库…", 2.4f);
         break;
       default:
         break;
@@ -4319,32 +4335,32 @@ struct tiramisu_host
   void sync_tools_list(int focus = -1) {
     if (focus < 0) focus = longan::ui_tools_selected();
     if (g_tools_view == tools_view::mods_games) {
-      longan::ui_set_tools_title(L"Mods — Select Game");
+      longan::ui_set_tools_title(L"模组 — 选择游戏");
       std::vector<longan::ui_tool_item> items;
-      items.push_back({L"← Back to Tools", L"Return to Console Tools", L"BACK"});
+      items.push_back({L"← 返回工具", L"返回主机工具", L"返回"});
       for (const auto& ge : g_games) {
         longan::mod_game_state mst;
         longan::mod_mgr_load_state(g_local_state, ge.dir, ge.name, &mst);
         std::wstring desc;
         std::wstring badge;
         if (mst.mods.empty()) {
-          desc = L"No mods installed";
-          badge = L"NONE";
+          desc = L"尚未安装模组";
+          badge = L"无";
         } else if (!longan::trt_settings_mods_enabled()) {
-          desc = L"Global mods disabled in Settings · " +
-                 std::to_wstring(mst.mods.size()) + L" installed";
-          badge = L"OFF";
+          desc = L"已在设置中全局禁用模组 · " +
+                 std::to_wstring(mst.mods.size()) + L" 个已安装";
+          badge = L"关";
         } else if (!mst.mods_enabled ||
                    _stricmp(mst.active_profile.c_str(), "vanilla") == 0) {
-          desc = L"Profile: " + u82ws(mst.active_profile) + L" · " +
-                 std::to_wstring(mst.mods.size()) + L" installed (paused)";
-          badge = L"OFF";
+          desc = L"配置：" + option_text(mst.active_profile) + L" · " +
+                 std::to_wstring(mst.mods.size()) + L" 个已安装（已暂停）";
+          badge = L"关";
         } else {
           const int en = mst.enabled_count();
-          desc = L"Profile: " + u82ws(mst.active_profile) + L" · " +
+          desc = L"配置：" + option_text(mst.active_profile) + L" · " +
                  std::to_wstring(en) + L"/" + std::to_wstring(mst.mods.size()) +
-                 L" active";
-          badge = en > 0 ? L"ON" : L"OFF";
+                 L" 个已启用";
+          badge = en > 0 ? L"开" : L"关";
         }
         items.push_back({u82ws(ge.name), desc, badge});
       }
@@ -4358,47 +4374,47 @@ struct tiramisu_host
         sync_tools_list();
         return;
       }
-      longan::ui_set_tools_title(L"Mods — " + u82ws(ge->name));
+      longan::ui_set_tools_title(L"模组 — " + u82ws(ge->name));
       longan::mod_game_state mst;
       longan::mod_mgr_load_state(g_local_state, ge->dir, ge->name, &mst);
       std::vector<longan::ui_tool_item> items;
-      items.push_back({L"← Back to Games", L"Choose another game", L"BACK"});
-      items.push_back({L"Master Mods Toggle",
+      items.push_back({L"← 返回游戏列表", L"选择其他游戏", L"返回"});
+      items.push_back({L"模组总开关",
                        longan::trt_settings_mods_enabled()
-                           ? L"Enable or disable all mods for this game"
-                           : L"Allow game mods is off in Console settings",
-                       mst.mods_enabled ? L"ON" : L"OFF"});
-      items.push_back({L"Active Profile",
-                       L"Press A to cycle profile (" +
-                           std::to_wstring(mst.profiles.size()) + L" available)",
-                       u82ws(mst.active_profile)});
+                           ? L"启用或禁用此游戏的全部模组"
+                           : L"主机设置中已关闭允许游戏模组",
+                       mst.mods_enabled ? L"开" : L"关"});
+      items.push_back({L"当前配置",
+                       L"按 A 切换配置（共 " +
+                           std::to_wstring(mst.profiles.size()) + L" 个）",
+                       option_text(mst.active_profile)});
       if (mst.mods.empty()) {
-        items.push_back({L"No mods installed",
-                         L"Drop a .zip or mod folder on the LAN dashboard",
-                         L"NONE"});
+        items.push_back({L"尚未安装模组",
+                         L"在局域网管理页拖入 ZIP 或模组文件夹",
+                         L"无"});
       } else {
         for (size_t i = 0; i < mst.mods.size(); ++i) {
           const auto& m = mst.mods[i];
           std::wstring desc = u82ws(m.loader_kind) + L" · " +
-                              std::to_wstring(m.file_count) + L" files";
+                              std::to_wstring(m.file_count) + L" 个文件";
           if (m.conflict_count > 0) {
-            desc += L" · " + std::to_wstring(m.conflict_count) + L" overlap";
+            desc += L" · " + std::to_wstring(m.conflict_count) + L" 个冲突";
           }
           items.push_back({L"#" + std::to_wstring(i + 1) + L" " + u82ws(m.name),
-                           desc, m.enabled ? L"ON" : L"OFF"});
+                           desc, m.enabled ? L"开" : L"关"});
         }
       }
       longan::ui_set_tools(items, focus, g_tool_result);
       return;
     }
 
-    longan::ui_set_tools_title(L"Console Tools");
+    longan::ui_set_tools_title(L"主机工具");
     std::vector<longan::ui_tool_item> items;
     items.reserve(longan::tool_count);
     for (const auto& tool : longan::tool_catalog) {
       const wchar_t* state=L"";
-      if (tool.action==longan::tool_action::stick) state=g_mouse_mode ? L"On" : L"Off";
-      if (tool.action==longan::tool_action::keyboard) state=g_kbd_mouse_mode ? L"On" : L"Off";
+      if (tool.action==longan::tool_action::stick) state=g_mouse_mode ? L"开启" : L"关闭";
+      if (tool.action==longan::tool_action::keyboard) state=g_kbd_mouse_mode ? L"开启" : L"关闭";
       items.push_back({tool.title,tool.description,state});
     }
     longan::ui_set_tools(items, focus, g_tool_result);
@@ -4439,7 +4455,7 @@ struct tiramisu_host
         const bool next_en = !mst.mods_enabled;
         if (longan::mod_mgr_toggle_master(g_local_state, ge->dir, ge->name, next_en)) {
           g_mod_badge_dirty.store(true);
-          g_tool_result = next_en ? L"Mods enabled" : L"Mods disabled (vanilla)";
+          g_tool_result = next_en ? L"已启用模组" : L"已禁用模组（原版）";
         }
       } else if (idx == 2) {
         if (mst.profiles.empty()) mst.profiles = {"default", "vanilla"};
@@ -4454,7 +4470,7 @@ struct tiramisu_host
             mst.profiles[(cur + 1) % static_cast<int>(mst.profiles.size())];
         if (longan::mod_mgr_set_profile(g_local_state, ge->dir, ge->name, next_prof)) {
           g_mod_badge_dirty.store(true);
-          g_tool_result = L"Profile: " + u82ws(next_prof);
+          g_tool_result = L"配置：" + option_text(next_prof);
         }
       } else {
         const int mi = idx - 3;
@@ -4464,7 +4480,7 @@ struct tiramisu_host
           if (longan::mod_mgr_toggle_mod(g_local_state, ge->dir, ge->name,
                                          mod.name, next_en)) {
             g_mod_badge_dirty.store(true);
-            g_tool_result = u82ws(mod.name) + (next_en ? L" -> ON" : L" -> OFF");
+            g_tool_result = u82ws(mod.name) + (next_en ? L" → 开启" : L" → 关闭");
           }
         }
       }
@@ -4507,9 +4523,9 @@ struct tiramisu_host
             most=u82ws(game.name);
           }
         }
-        g_tool_result=std::to_wstring(seconds/3600)+L"h "+std::to_wstring(seconds/60%60)+
-          L"m    /    "+std::to_wstring(sessions)+L" sessions";
-        if (!most.empty()) g_tool_result+=L"\nMost played     "+most;
+        g_tool_result=std::to_wstring(seconds/3600)+L" 小时 "+std::to_wstring(seconds/60%60)+
+          L" 分    /    "+std::to_wstring(sessions)+L" 次游玩";
+        if (!most.empty()) g_tool_result+=L"\n最常游玩     "+most;
         longan::ui_tool_expand(true);
         break;
       }
@@ -4523,13 +4539,13 @@ struct tiramisu_host
         else longan::usb_storage::poll(true);
         return;
       case tool_action::sound:
-        longan::ui_toast(longan::ui_sfx_stereo_check() ? L"Left     →     Right" :
-                         L"Turn up menu sounds in Audio first",2.f);
+        longan::ui_toast(longan::ui_sfx_stereo_check() ? L"左声道     →     右声道" :
+                         L"请先在音频设置中调高菜单音量",2.f);
         return;
       case tool_action::mods:
         g_tools_view = tools_view::mods_games;
-        g_tool_result = g_games.empty() ? L"No games installed yet"
-                                        : L"Pick a game to manage mods";
+        g_tool_result = g_games.empty() ? L"尚未安装游戏"
+                                        : L"选择游戏以管理模组";
         longan::ui_set_tools({}, 0, g_tool_result);
         sync_tools_list();
         longan::ui_sfx_confirm();
@@ -4537,35 +4553,35 @@ struct tiramisu_host
       case tool_action::rescan:
         longan::usb_storage::poll(true);
         rescan_games("manual");
-        g_tool_result = L"Rescanned: " + std::to_wstring(g_games.size()) + L" games";
+        g_tool_result = L"已重新扫描：" + std::to_wstring(g_games.size()) + L" 款游戏";
         break;
       case tool_action::covers:
         longan::cover_art_reset_queue();
         rescan_games("manual");
-        g_tool_result = L"Cover art refresh queued for " +
-                        std::to_wstring(g_games.size()) + L" games";
+        g_tool_result = L"已加入封面刷新队列：" +
+                        std::to_wstring(g_games.size()) + L" 款游戏";
         break;
       case tool_action::runtime: {
         const auto gr = run_game("selftest", "guest_hello.exe", package_install_path());
-        g_tool_result = L"Self-test: " + u82ws(trt_errstr(gr.map_rc));
+        g_tool_result = L"自检：" + u82ws(trt_errstr(gr.map_rc));
         break;
       }
       case tool_action::stick:
         g_mouse_mode = !g_mouse_mode;
         refresh_control_hint();
-        g_tool_result = g_mouse_mode ? L"Gamepad-as-Mouse ON" : L"Gamepad-as-Mouse OFF";
+        g_tool_result = g_mouse_mode ? L"已开启手柄模拟鼠标" : L"已关闭手柄模拟鼠标";
         break;
       case tool_action::keyboard:
         g_kbd_mouse_mode = !g_kbd_mouse_mode;
         refresh_control_hint();
-        g_tool_result = g_kbd_mouse_mode ? L"KBM Cursor ON (F8)" : L"KBM Cursor OFF";
+        g_tool_result = g_kbd_mouse_mode ? L"已开启键鼠指针 (F8)" : L"已关闭键鼠指针";
         break;
       case tool_action::typing:
         try {
           g_tool_result = winrt::Windows::UI::ViewManagement::InputPane::GetForCurrentView().TryShow()
-             ? L"Keyboard requested" : L"Keyboard unavailable here";
+             ? L"已请求打开键盘" : L"此处无法使用键盘";
         } catch (...) {
-          g_tool_result = L"On-Screen Keyboard unavailable";
+          g_tool_result = L"屏幕键盘不可用";
         }
         break;
       case tool_action::storage:
@@ -4584,7 +4600,7 @@ struct tiramisu_host
   void handle_delete_game(int idx) {
     if (idx < 0 || idx >= static_cast<int>(g_games.size())) return;
     if (g_games[idx].is_external) {
-      longan::ui_toast(L"USB games are read-only here — use Save to Xbox to install", 2.8f);
+      longan::ui_toast(L"USB 游戏在此处为只读，请选择保存到 Xbox 安装", 2.8f);
       return;
     }
     const ULONGLONG now = GetTickCount64();
@@ -4614,8 +4630,8 @@ struct tiramisu_host
       rescan_games("uninstall");
       refresh_storage_stats();
       longan::ui_toast(
-          ok ? (L"Uninstalled " + u82ws(name))
-             : (L"Could not uninstall " + u82ws(name)),
+          ok ? (L"已卸载 " + u82ws(name))
+             : (L"无法卸载 " + u82ws(name)),
           3.2f);
     } else {
       g_del_confirm_idx = idx;
@@ -4623,7 +4639,7 @@ struct tiramisu_host
       longan::ui_set_delete_confirm(idx);
       longan::ui_sfx_confirm();
       longan::ui_toast(
-          L"Click Uninstall again within 5s to delete " + u82ws(g_games[idx].name),
+          L"请在 5 秒内再次选择卸载以删除 " + u82ws(g_games[idx].name),
           3.2f);
     }
   }
@@ -4635,10 +4651,10 @@ struct tiramisu_host
     } else if (qsel == 1) {
       longan::steam_client_refresh_remote(
           []() { g_steam_needs_rescan.store(true); });
-      longan::ui_toast(L"Refreshing Steam profile & friends…", 2.5f);
+      longan::ui_toast(L"正在刷新 Steam 个人资料和好友…", 2.5f);
     } else if (qsel == 3) {
       g_mouse_mode = !g_mouse_mode;
-      longan::ui_toast(g_mouse_mode ? L"Pad-as-Mouse ON" : L"Pad-as-Mouse OFF", 2.2f);
+      longan::ui_toast(g_mouse_mode ? L"已开启手柄模拟鼠标" : L"已关闭手柄模拟鼠标", 2.2f);
     } else if (qsel == 5) {
       g_quick_menu_open = false;
       longan::ui_set_quick_menu(false);
@@ -4700,25 +4716,25 @@ struct tiramisu_host
           int w = longan::trt_settings_tfx_internal_width();
           int h = longan::trt_settings_tfx_internal_height();
           if (w <= 0 || h <= 0) trt_display_size(&w, &h);  // 0x0 = native
-          longan::ui_toast(L"TFX ON — " + u82ws(mode) + L", " +
+          longan::ui_toast(L"已开启 TFX — " + option_text(mode) + L", " +
                                std::to_wstring(w) + L"x" + std::to_wstring(h),
                            3.0f);
           longan::log_line(("tfx: overlay -> ON (" + mode + ")").c_str());
         } else {
-          longan::ui_toast(L"TFX OFF", 3.0f);
+          longan::ui_toast(L"已关闭 TFX", 3.0f);
           longan::log_line("tfx: overlay -> OFF");
         }
         break;
       }
       case 1: {  // Frame Gen: the F7 hotkey's path and toast, verbatim
         const std::string frame_gen = longan::trt_settings_cycle_tfx_frame_gen();
-        longan::ui_toast(L"TFX frame gen: " + u82ws(frame_gen), 3.0f);
+        longan::ui_toast(L"TFX 帧生成：" + option_text(frame_gen), 3.0f);
         longan::log_line(("tfx: overlay -> frame gen " + frame_gen).c_str());
         break;
       }
       case 2: {  // Mode: the Shift+F6 hotkey's path and toast, verbatim
         const std::string mode = longan::trt_settings_cycle_tfx_mode();
-        longan::ui_toast(L"TFX mode: " + u82ws(mode), 3.0f);
+        longan::ui_toast(L"TFX 模式：" + option_text(mode), 3.0f);
         longan::log_line(("tfx: overlay -> mode " + mode).c_str());
         break;
       }
@@ -4731,11 +4747,11 @@ struct tiramisu_host
         // an unset LocalState must never turn the write into "\settings.ini".
         if (g_local_state.empty() ||
             !longan::settings_store(s, g_local_state)) {
-          longan::ui_toast(L"Could not save settings. Check free storage.", 4.0f);
+          longan::ui_toast(L"无法保存设置，请检查剩余空间。", 4.0f);
           longan::log_line("tfx: overlay could not persist the internal res");
           break;
         }
-        longan::ui_toast(L"TFX internal res: " + std::to_wstring(v.internal_w) +
+        longan::ui_toast(L"TFX 内部分辨率：" + std::to_wstring(v.internal_w) +
                              L"x" + std::to_wstring(v.internal_h),
                          3.0f);
         longan::log_line(("tfx: overlay -> internal res " +
@@ -4750,11 +4766,11 @@ struct tiramisu_host
         s.tfx_sharpness = v.sharpness;
         if (g_local_state.empty() ||
             !longan::settings_store(s, g_local_state)) {
-          longan::ui_toast(L"Could not save settings. Check free storage.", 4.0f);
+          longan::ui_toast(L"无法保存设置，请检查剩余空间。", 4.0f);
           longan::log_line("tfx: overlay could not persist the sharpness");
           break;
         }
-        longan::ui_toast(L"TFX sharpness: " +
+        longan::ui_toast(L"TFX 锐化强度：" +
                              std::to_wstring(v.sharpness),
                          3.0f);
         longan::log_line(
@@ -5046,8 +5062,8 @@ struct tiramisu_host
     }
     const bool safe = g_last_failure.safe_mode_offered;
     g_pending_launch = {name, {}, {}, safe};
-    longan::ui_toast(L"Launching " + u82ws(name) +
-                         (safe ? L" in safe mode…" : L"…"),
+    longan::ui_toast(L"正在启动 " + u82ws(name) +
+                         (safe ? L"（安全模式）…" : L"…"),
                      3.0f);
     longan::ui_launch_failure_clear();
   }
@@ -5057,25 +5073,25 @@ struct tiramisu_host
   void open_failure_log() {
     std::vector<std::wstring> lines;
     const std::string path = longan::crash_report_newest(g_local_state);
-    std::wstring title = L"Crash report";
+    std::wstring title = L"崩溃报告";
     if (path.empty()) {
-      title = L"Launch log";
-      lines.push_back(L"No crash report has been written on this console yet.");
+      title = L"启动日志";
+      lines.push_back(L"本机尚未生成崩溃报告。");
       lines.push_back(L"");
-      lines.push_back(L"Crash reports land in LocalState\\crash when a launch fails");
-      lines.push_back(L"with \"Anonymous crash & launch reports\" enabled in Settings.");
+      lines.push_back(L"启动失败时，报告会保存至 LocalState\\crash");
+      lines.push_back(L"（需在设置中开启“匿名崩溃与启动报告”）。");
       lines.push_back(L"");
       if (!g_last_failure.game_log.empty()) {
-        lines.push_back(L"Per-game log (this title's lines only): LocalState\\" +
+        lines.push_back(L"游戏日志（仅此游戏）：LocalState\\" +
                         u82ws(g_last_failure.game_log));
         lines.push_back(L"");
       }
-      lines.push_back(L"This launch reported:");
+      lines.push_back(L"本次启动报告如下");
       lines.push_back(u82ws(longan::launch_failure_code_line(g_last_failure)));
     } else {
       const size_t sep = path.find_last_of("\\/");
       const std::string leaf = sep == std::string::npos ? path : path.substr(sep + 1);
-      title = L"Crash report · " + u82ws(leaf);
+      title = L"崩溃报告 · " + u82ws(leaf);
       std::string text;
       if (FILE* f = fopen(path.c_str(), "rb")) {
         char buf[4096];
@@ -5103,7 +5119,7 @@ struct tiramisu_host
         }
       }
       if (!current.empty()) lines.push_back(current);
-      if (lines.empty()) lines.push_back(L"(the report is empty)");
+      if (lines.empty()) lines.push_back(L"（报告为空）");
     }
     longan::ui_crash_log_show(std::move(title), std::move(lines));
   }
@@ -5190,7 +5206,7 @@ struct tiramisu_host
         longan::usb_storage::poll(true);
         rescan_games("manual");
         longan::ui_sfx_confirm();
-        longan::ui_toast(L"Rescanned USB & Library: " + std::to_wstring(g_games.size()) + L" games", 2.5f);
+        longan::ui_toast(L"已重新扫描 USB 和游戏库：" + std::to_wstring(g_games.size()) + L" 款游戏", 2.5f);
         break;
       case longan::ui_click_type::pick_usb_folder:
         longan::ui_sfx_confirm();
@@ -5221,7 +5237,7 @@ struct tiramisu_host
         if (!found_id.empty()) {
           longan::usb_storage::start_install_by_id(found_id, found_name);
         } else {
-          longan::ui_toast(L"Select a USB game or archive to download", 2.5f);
+          longan::ui_toast(L"请选择要下载的 USB 游戏或压缩包", 2.5f);
         }
         break;
       }
@@ -5422,7 +5438,7 @@ struct tiramisu_host
       const u64 rbp = ep->ContextRecord ? ep->ContextRecord->Rbp : 0ULL;
 
       MEMORY_BASIC_INFORMATION mbi{};
-      wchar_t modname[MAX_PATH] = L"(unknown)";
+      wchar_t modname[MAX_PATH] = L"（未知）";
       if (VirtualQuery(ep->ExceptionRecord->ExceptionAddress, &mbi, sizeof(mbi))) {
         GetModuleFileNameW((HMODULE)mbi.AllocationBase, modname, MAX_PATH);
       }
@@ -5617,7 +5633,7 @@ struct tiramisu_host
       longan::ui_set_setup(steps, (int)done.size(), finished);
     };
     const wchar_t* graphics_step = SUCCEEDED(m_graphics_status)
-        ? L"Direct3D 11 ready" : L"Display unavailable; check LAN dashboard logs";
+        ? L"Direct3D 11 已就绪" : L"显示不可用，请查看局域网管理页日志";
     longan::webxfer_set_package_games_dir(g_package_games_dir);
     const std::string url = longan::webxfer_start_with_storage(
         g_local_state, 1920, g_games_dir,
@@ -5628,16 +5644,16 @@ struct tiramisu_host
     const auto code = longan::webxfer_control_code();
     if (!url.empty() && !code.empty()) g_control_code_cached = code;
     refresh_control_hint();
-    setup_steps({L"Storage ready", graphics_step}, L"Probing gamepads…", false);
+    setup_steps({L"存储已就绪", graphics_step}, L"正在检测手柄…", false);
     run_probes();
-    setup_steps({L"Storage ready", graphics_step, L"Gamepads probed"},
-                L"Starting audio output…", false);
+    setup_steps({L"存储已就绪", graphics_step, L"手柄检测完毕"},
+                L"正在启动音频输出…", false);
     longan::audio_init();
     longan::audio_status(line, sizeof(line));
     longan::log_line(line);
-    setup_steps({L"Storage ready", graphics_step, L"Gamepads probed",
-                 std::wstring(L"Audio: ") + u82ws(line)},
-                L"Starting the transfer server…", false);
+    setup_steps({L"存储已就绪", graphics_step, L"手柄检测完毕",
+                 std::wstring(L"音频：") + u82ws(line)},
+                L"正在启动传输服务…", false);
     namespace wdi = winrt::Windows::Devices::Input;
     int keyboard = -1, mouse = -1;
     try { keyboard = wdi::KeyboardCapabilities().KeyboardPresent(); } catch (...) {}
@@ -5684,20 +5700,20 @@ struct tiramisu_host
     } catch (...) {
       longan::log_line("input: WinRT HID enum unavailable");
     }
-    const std::wstring url_step = url.empty() ? L"Transfer unavailable"
-                                              : L"Transfer server ready";
-    setup_steps({L"Storage ready", graphics_step, L"Gamepads probed",
-                 L"Audio ready", url_step},
-                L"Scanning for games…", false);
+    const std::wstring url_step = url.empty() ? L"传输不可用"
+                                              : L"传输服务已就绪";
+    setup_steps({L"存储已就绪", graphics_step, L"手柄检测完毕",
+                 L"音频已就绪", url_step},
+                L"正在扫描游戏…", false);
     longan::usb_storage::poll(true);
     load_recent_games();
     if (!g_local_state.empty())
       longan::dashboard_history.load(g_local_state + "\\dashboard_activity.txt");
     rescan_games("boot");
     longan::steam_client_init(g_local_state, g_games_dir);
-    setup_steps({L"Storage ready", graphics_step, L"Gamepads probed",
-                 L"Audio ready", url_step, L"Game shelf scanned"},
-                L"Running the built-in self-test…", false);
+    setup_steps({L"存储已就绪", graphics_step, L"手柄检测完毕",
+                 L"音频已就绪", url_step, L"游戏列表扫描完毕"},
+                L"正在运行内置自检…", false);
 
     // builtin self-test: proves the whole pipeline on hardware.
     // guest_hello imports tiramisu_host.dll!TiramisuHostLogU32 — the BUILTIN
@@ -5709,20 +5725,20 @@ struct tiramisu_host
     };
     trt_module_register("tiramisu_host.dll", TRT_ROUTE_BUILTIN,
                         k_host_builtin_fns, 2);
-    std::wstring selftest_step = L"Self-test skipped after display startup failure";
+    std::wstring selftest_step = L"显示启动失败，已跳过自检";
     if (SUCCEEDED(m_graphics_status)) {
       const auto gr = run_game("selftest", "guest_hello.exe", package_install_path());
       snprintf(line, sizeof(line), "selftest: rc=%s (%s)", trt_errstr(gr.map_rc), gr.detail);
       longan::log_line(line);
       set_guest_status(std::string("selftest ") + trt_errstr(gr.map_rc));
-      selftest_step = L"Self-test: " + u82ws(trt_errstr(gr.map_rc));
+      selftest_step = L"自检：" + u82ws(trt_errstr(gr.map_rc));
     } else {
       snprintf(line, sizeof(line), "Display startup failed (0x%08lx); see startup logs",
                (unsigned long)m_graphics_status);
       set_guest_status(line);
     }
-    setup_steps({L"Storage ready", graphics_step, L"Gamepads probed",
-                 L"Audio ready", url_step, L"Game shelf scanned", selftest_step},
+    setup_steps({L"存储已就绪", graphics_step, L"手柄检测完毕",
+                 L"音频已就绪", url_step, L"游戏列表扫描完毕", selftest_step},
                 nullptr, true);
     g_setup_done = true;
     sync_settings_rows();
@@ -5807,7 +5823,7 @@ struct tiramisu_host
     longan::ui_set_settings(g_set_rows, g_set_count, g_set_selected);
     longan::ui_sfx_confirm();
     if (opt_in) {
-      longan::ui_toast(L"Anonymous crash & launch reports enabled", 2.8f);
+      longan::ui_toast(L"已开启匿名崩溃与启动报告", 2.8f);
       report_orphaned_session();
       longan::telemetry_start_upload_async(g_local_state);
     } else {
@@ -6306,7 +6322,7 @@ struct tiramisu_host
         if (g_f6_pressed.exchange(false)) {
           if (g_f6_shift_pressed.exchange(false)) {
             const std::string mode = longan::trt_settings_cycle_tfx_mode();
-            longan::ui_toast(L"TFX mode: " + u82ws(mode), 3.0f);
+            longan::ui_toast(L"TFX 模式：" + option_text(mode), 3.0f);
             longan::log_line(("tfx: hotkey Shift+F6 -> " + mode).c_str());
           } else {
             const bool on = longan::trt_settings_toggle_tfx_upscale();
@@ -6315,19 +6331,19 @@ struct tiramisu_host
               int w = longan::trt_settings_tfx_internal_width();
               int h = longan::trt_settings_tfx_internal_height();
               if (w <= 0 || h <= 0) trt_display_size(&w, &h);  // 0x0 = native
-              longan::ui_toast(L"TFX ON — " + u82ws(mode) + L", " +
+              longan::ui_toast(L"已开启 TFX — " + option_text(mode) + L", " +
                                    std::to_wstring(w) + L"x" + std::to_wstring(h),
                                3.0f);
               longan::log_line(("tfx: hotkey F6 -> ON (" + mode + ")").c_str());
             } else {
-              longan::ui_toast(L"TFX OFF", 3.0f);
+              longan::ui_toast(L"已关闭 TFX", 3.0f);
               longan::log_line("tfx: hotkey F6 -> OFF");
             }
           }
         }
         if (g_f7_pressed.exchange(false)) {
           const std::string frame_gen = longan::trt_settings_cycle_tfx_frame_gen();
-          longan::ui_toast(L"TFX frame gen: " + u82ws(frame_gen), 3.0f);
+          longan::ui_toast(L"TFX 帧生成：" + option_text(frame_gen), 3.0f);
           longan::log_line(("tfx: hotkey F7 -> " + frame_gen).c_str());
         }
         {
@@ -6893,7 +6909,7 @@ struct tiramisu_host
               longan::usb_storage::poll(true);
               rescan_games("manual");
               longan::ui_sfx_confirm();
-              longan::ui_toast(L"Rescanned USB drives (NTFS / exFAT)", 2.5f);
+              longan::ui_toast(L"已重新扫描 USB 设备（NTFS / exFAT）", 2.5f);
             } else if (!want_st) y_btn = false;
             if (want_back && !b_btn) {
               b_btn = true;
@@ -7093,7 +7109,7 @@ struct tiramisu_host
             x_btn = true;
             longan::steam_client_refresh_remote(
                 []() { g_steam_needs_rescan.store(true); });
-            longan::ui_toast(L"Refreshing Steam library…", 2.4f);
+            longan::ui_toast(L"正在刷新 Steam 游戏库…", 2.4f);
           } else if (!want_ref) {
             x_btn = false;
           }
@@ -7108,7 +7124,7 @@ struct tiramisu_host
           if (!search_typing && want_st && !y_btn) {
             y_btn = true;
             steam_begin();
-            longan::ui_toast(L"Generating Steam Mobile QR code…", 2.5f);
+            longan::ui_toast(L"正在生成 Steam 手机登录二维码…", 2.5f);
           } else if (!want_st) y_btn = false;
           if (want_back && !b_btn) {
             b_btn = true;
@@ -7282,7 +7298,7 @@ struct tiramisu_host
               longan::host_ap_arm(game);
               longan::log_line(("host: autopilot armed for " + game).c_str());
               rescan_one_game(game, "install");
-              longan::ui_toast(L"Transfer ready: " + u82ws(game), 3.5f);
+              longan::ui_toast(L"传输已就绪：" + u82ws(game), 3.5f);
             }
           }
         }
@@ -7344,7 +7360,7 @@ struct tiramisu_host
             }
           }
           if (!shelf_hit && !request.directory.empty()) {
-            longan::ui_toast(L"Steam install is no longer in the game library", 4.0f);
+            longan::ui_toast(L"Steam 安装项已不在游戏库中", 4.0f);
             longan::webxfer_set_launch_result(want, "install no longer available");
           }
           for (const auto& ge : g_games) {
@@ -7450,7 +7466,7 @@ struct tiramisu_host
                   if (gr.detail[0]) {
                     set_guest_status(want + ": " + std::string(gr.detail));
                   } else {
-                    set_guest_status(want + ": Finished");
+                    set_guest_status(want + "：已结束");
                   }
                 } else {
                   set_guest_status(want + ": " +

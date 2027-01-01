@@ -830,7 +830,7 @@ std::vector<std::pair<std::string, std::string>> snapshot_prev_choice(
 
 std::wstring infer_engine_label(const game_entry& ge) {
   const std::string c = lower_ascii(ge.compat);
-  if (c.find("anti-cheat") != std::string::npos) return L"Anti-Cheat (Blocked)";
+  if (c.find("anti-cheat") != std::string::npos) return L"反作弊（已阻止）";
   if (ge.synthesized && !ge.engine_name.empty()) {
     std::string label = ge.engine_name;
     if (!ge.gfx_name.empty() && ge.gfx_name != "Direct3D 11") {
@@ -838,16 +838,16 @@ std::wstring infer_engine_label(const game_entry& ge) {
     }
     return host_u82ws(label);
   }
-  if (c.find("32-bit") != std::string::npos) return L"x86 32-bit (JIT)";
-  if (c.find("arm64") != std::string::npos) return L"ARM64 (Unsupported)";
+  if (c.find("32-bit") != std::string::npos) return L"x86 32 位 (JIT)";
+  if (c.find("arm64") != std::string::npos) return L"ARM64（不支持）";
   if (c.find("d3d12") != std::string::npos) return L"Direct3D 12";
   if (c.find("vulkan") != std::string::npos) return L"Vulkan -> D3D11";
-  if (c.find("unity") != std::string::npos) return L"Unity Engine";
+  if (c.find("unity") != std::string::npos) return L"Unity 引擎";
   if (c.find("adobe air") != std::string::npos || c.find("flash") != std::string::npos) return L"Adobe AIR (Flash)";
   if (c.find("d3d11") != std::string::npos) return L"Direct3D 11";
   if (c.find("opengl") != std::string::npos) return L"OpenGL -> D3D11";
   if (c.find("d3d9") != std::string::npos) return L"Direct3D 9";
-  if (!ge.image.empty()) return L"Disc Image";
+  if (!ge.image.empty()) return L"光盘映像";
   return L"Windows x64";
 }
 

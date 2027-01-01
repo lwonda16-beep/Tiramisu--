@@ -1120,7 +1120,7 @@ void begin_folder_picker() {
     g_folder_picker_op = picker.PickSingleFolderAsync();
   } catch (...) {
     g_folder_picker_op = nullptr;
-    ui_toast(L"Xbox Folder Picker unavailable on this view", 2.8f);
+    ui_toast(L"此视图无法使用 Xbox 文件夹选择器", 2.8f);
   }
 }
 
@@ -1154,7 +1154,7 @@ void poll_folder_picker() {
 
 bool start_install_by_id(const std::string& item_id, const std::string& custom_name) {
   if (g_usb_copy_active.exchange(true)) {
-    ui_toast(L"A USB download is already in progress", 2.5f);
+    ui_toast(L"已有 USB 下载任务正在进行", 2.5f);
     return false;
   }
   webxfer_usb_item found{};
@@ -1171,7 +1171,7 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
   }
   if (!has) {
     g_usb_copy_active.store(false);
-    ui_toast(L"USB item no longer available — rescanning", 2.5f);
+    ui_toast(L"USB 项目已不可用，正在重新扫描", 2.5f);
     return false;
   }
   std::string target = custom_name.empty() ? found.name : custom_name;
@@ -1205,7 +1205,7 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
     return true;
   } catch (...) {
     g_usb_copy_active.store(false);
-    ui_toast(L"Failed to start USB installer thread", 2.5f);
+    ui_toast(L"无法启动 USB 安装线程", 2.5f);
     return false;
   }
 }

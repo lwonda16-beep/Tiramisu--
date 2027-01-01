@@ -79,16 +79,16 @@ void dashboard_shelf::refresh_badge(const std::string& state_dir, const game_ent
         [state_dir, folder = game.dir, title = game.name, request = badge_request_, mods_enabled] {
           mod_game_state state;
           mod_mgr_load_state(state_dir, folder, title, &state);
-          std::wstring text = L"Mods: none";
+          std::wstring text = L"模组：无";
           if (!state.mods.empty()) {
             if (!mods_enabled)
-              text = L"Mods: disabled";
+              text = L"模组：已禁用";
             else if (_stricmp(state.active_profile.c_str(), "vanilla") == 0 || !state.mods_enabled)
-              text = L"Mods: vanilla";
+              text = L"模组：原版";
             else
-              text = L"Mods: " + std::to_wstring(state.enabled_count()) + L"/" +
+              text = L"模组：" + std::to_wstring(state.enabled_count()) + L"/" +
                      std::to_wstring(state.mods.size()) + L" (" +
-                     host_u82ws(state.active_profile) + L")";
+                     (state.active_profile=="default" ? L"默认" : host_u82ws(state.active_profile)) + L")";
           }
           return badge_result{request, std::move(text)};
         });
@@ -183,7 +183,7 @@ void dashboard_shelf::update(const std::vector<game_entry>& games, uint64_t game
     rows.reserve(games.size());
     for (const auto& entry : games) {
       std::wstring display = host_u82ws(entry.exe);
-      if (!entry.image.empty()) display = L"[disc] " + display;
+      if (!entry.image.empty()) display = L"[光盘] " + display;
       if (entry.exes.size() > 1) {
         display = L"[" + std::to_wstring(entry.exe_idx + 1) + L"/" +
                   std::to_wstring(entry.exes.size()) + L"] " + display;

@@ -106,8 +106,8 @@ void draw_home_sample(float x,float y,float w,float h) {
 
 const wchar_t* preference_label(int id) {
   if (g_applied_theme==christmas_theme) {
-    if (id==23) return L"Theme background";
-    if (id==25) return L"Motion & snowfall";
+    if (id==23) return L"主题背景";
+    if (id==25) return L"动画与飘雪";
   }
   return g_set_rows[id].label;
 }
@@ -121,33 +121,33 @@ void winter_caption(float x,float y,float w,float h) {
 void draw_appearance_preview(int page,int id) {
   const float x=setting_preview_x(), w=setting_preview_width();
   const bool compact=winter_settings();
-  text_out_line(g_f_nav,x,sy(180),w,sy(52),page==0 && !compact ? L"Theme preview" : L"Home preview",g_br_sub,
+  text_out_line(g_f_nav,x,sy(180),w,sy(52),page==0 && !compact ? L"主题预览" : L"主页预览",g_br_sub,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   draw_home_sample(x,sy(258),w,sy(compact?172:242));
   const wchar_t* descriptions[]={
-    L"Choose a color and background for the dashboard. Your changes appear as you adjust them.",
-    L"Choose where game artwork appears and how it responds as you browse.",
-    L"Customize transitions and choose how Tiramisu starts."
+    L"为主界面选择颜色和背景。调整时可实时预览。",
+    L"设置游戏背景图的位置和浏览时的动态效果。",
+    L"自定义过渡动画和 Tiramisu 启动方式。"
   };
   const auto title=id<0?appearance_pages[page].title:preference_label(id);
   const wchar_t* help=id<0?descriptions[page]:k_setting_help[id];
   if (g_applied_theme==christmas_theme) {
-    if (id==22) help=style.titles ? L"To keep the tree on Home, turn off Title background under Game art."
-                                : L"Your winter scene stays on Home as you browse games.";
-    if (id==23 && style.background!=custom_wallpaper) help=L"Choose the background to use when you switch away from Christmas.";
-    if (id==25) help=L"Snow and tree lights pause when reduced motion is on.";
+    if (id==22) help=style.titles ? L"若要在主页显示圣诞树，请在游戏美术中关闭游戏背景图。"
+                                : L"浏览游戏时，主页将保留冬季场景。";
+    if (id==23 && style.background!=custom_wallpaper) help=L"选择退出圣诞主题后使用的背景。";
+    if (id==25) help=L"开启减少动态效果时，飘雪和树灯动画将暂停。";
   }
   if(id==23 && style.background==custom_wallpaper)
-    help=winter::wallpaper ? L"Your uploaded JPEG is active. To see it on Home, turn off Title background."
-                           : L"Upload a JPEG from Settings in the LAN dashboard.";
+    help=winter::wallpaper ? L"已启用上传的 JPEG 图片。关闭游戏背景图即可在主页显示。"
+                           : L"请在局域网管理页的设置中上传 JPEG 图片。";
   const wchar_t* hint=nullptr;
   if ((id==40 || id==41 || id==44) && !style.titles)
-    hint=L"Choose Banner or Full screen under Title background.";
-  else if (id==40 && g_set_rows[25].value[0]==L'0') hint=L"Turn on Background animation to use this.";
-  else if ((id==40 || id==25) && motion::reduced()) hint=L"Reduced motion is on.";
-  else if (id==55 && !style.gallery) hint=L"Turn on Idle gallery first.";
-  else if ((id==42 || id==55) && style.titles!=2) hint=L"Choose Full screen under Title background.";
-  else if (id==46 && g_set_rows[28].value[0]==L'0') hint=L"Turn on Play startup animation to use this.";
+    hint=L"请将游戏背景图设为横幅或全屏。";
+  else if (id==40 && g_set_rows[25].value[0]==L'0') hint=L"请先打开背景动画。";
+  else if ((id==40 || id==25) && motion::reduced()) hint=L"已开启减少动态效果。";
+  else if (id==55 && !style.gallery) hint=L"请先开启闲置画廊。";
+  else if ((id==42 || id==55) && style.titles!=2) hint=L"请将游戏背景图设为全屏。";
+  else if (id==46 && g_set_rows[28].value[0]==L'0') hint=L"请先开启播放启动动画。";
   if (compact) {
     winter_caption(x,sy(450),w,sy(hint?270:216));
     text_out(g_f_h2,x,sy(464),w,sy(66),title,g_br_white);

@@ -47,7 +47,7 @@ void steam_dashboard::update(uint64_t now_ms, bool quick_menu) {
     ui_friends.reserve(social.friends.size());
     for (const auto& friend_info : social.friends) {
       const auto name=friend_info.name.empty() ?
-          L"Steam friend" : host_u82ws(friend_info.name);
+          L"Steam 好友" : host_u82ws(friend_info.name);
       ui_friends.push_back({name, friend_info.state, host_u82ws(friend_info.game)});
     }
   } else if (acct.signed_in && quick_menu) {
@@ -70,7 +70,7 @@ void steam_dashboard::update(uint64_t now_ms, bool quick_menu) {
     const auto person = friend_names.find(event.friend_id);
     auto notice = host_u82ws(event.text);
     if (person != friend_names.end() && !person->second->empty())
-      notice += L" from " + host_u82ws(*person->second);
+      notice += L" 来自 " + host_u82ws(*person->second);
     if (event.id>last_notification_) {
       last_notification_=event.id;
       ui_toast(notice,4.5f);

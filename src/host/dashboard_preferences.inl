@@ -45,7 +45,7 @@ void draw_preference_preview(int section, int id) {
     draw_clipped_cover(picture,x,y,w,h,sc(10),1,true);
     stroke_rrect(x,y,w,h,sc(10),g_br_border_hi,sc(1));
   } else if (section == 3) {
-    const float level=std::wcscmp(g_set_rows[45].value,L"Silent")==0 ? 0.f : style.menu_volume*.01f;
+    const float level=std::wcscmp(g_set_rows[45].value,L"静音")==0 ? 0.f : style.menu_volume*.01f;
     for (int i=0;i<41;++i) {
       const float t = i / 40.f;
       const float amp = level*std::sin(t*3.14159f)*(.32f+.68f*std::abs(std::sin(i*2.44f)));
@@ -59,10 +59,10 @@ void draw_preference_preview(int section, int id) {
   fill_rrect(x,sy(407),w,sc(1),0,g_br_border_hi);
   text_out(g_f_h2,x,sy(432),w,sy(70),g_set_rows[id].label,g_br_white);
   text_out(g_f_body,x,sy(502),w,sy(140),k_setting_help[id],g_br_sub);
-  if (id==48) text_out(g_f_small,x,sy(660),w,sy(52),L"Applies after restart",g_br_accent);
-  if (id==4 || id==14) text_out(g_f_small,x,sy(660),w,sy(52),L"Read only",g_br_accent);
+  if (id==48) text_out(g_f_small,x,sy(660),w,sy(52),L"重启后生效",g_br_accent);
+  if (id==4 || id==14) text_out(g_f_small,x,sy(660),w,sy(52),L"只读",g_br_accent);
   if (id==43 && g_set_rows[3].value[0]==L'0')
-    text_out(g_f_small,x,sy(660),w,sy(52),L"Turn on Controller vibration to use this.",g_br_accent);
+    text_out(g_f_small,x,sy(660),w,sy(52),L"请先开启手柄振动。",g_br_accent);
 }
 
 int draw_preference_rows(const preference_layout& layout,const settings_section_def& group) {
@@ -90,7 +90,7 @@ int draw_preference_rows(const preference_layout& layout,const settings_section_
     text_out_line(g_f_h2,b.x+sx(26),b.y,b.w-sx(54)-value_w,b.h,preference_label(id),ink,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (r.is_bool) {
-      const bool on=r.value[0]==L'1' || std::wcscmp(r.value,L"ON")==0;
+      const bool on=r.value[0]==L'1' || std::wcscmp(r.value,L"开")==0;
       const float tw=sc(50),th=sc(27);
       fill_rrect(edge-tw,middle-th*.5f,tw,th,th*.5f,inverse?g_br_ink:on?g_br_accent:g_br_border_hi);
       fill_rrect(edge-(on?sc(24):sc(47)),middle-sc(10.5f),sc(21),sc(21),sc(11),inverse?g_br_accent:on?g_br_ink:g_br_white);
@@ -98,13 +98,21 @@ int draw_preference_rows(const preference_layout& layout,const settings_section_
       const bool open = id==26 || id==k_feedback_setting_row;
       const wchar_t* value = r.value;
       wchar_t fps[32]{};
-      if (!std::wcscmp(value,L"Native (0x0)")) value=L"Native";
-      if (!std::wcscmp(value,L"auto")) value=L"Auto";
+      if (!std::wcscmp(value,L"原生 (0x0)")) value=L"原生";
+      if (!std::wcscmp(value,L"auto")) value=L"自动";
+      else if (!std::wcscmp(value,L"kbm")) value=L"键盘和鼠标";
+      else if (!std::wcscmp(value,L"pad2kbm")) value=L"手柄模拟键鼠";
+      else if (!std::wcscmp(value,L"controller")) value=L"手柄";
+      else if (!std::wcscmp(value,L"on")) value=L"开启";
+      else if (!std::wcscmp(value,L"off")) value=L"关闭";
+      else if (!std::wcscmp(value,L"integer")) value=L"整数缩放";
+      else if (!std::wcscmp(value,L"fsr1")) value=L"FSR 1";
+      else if (!std::wcscmp(value,L"rcas")) value=L"RCAS";
       if (id==13) {
-        swprintf(fps,32,L"%ls fps",r.value);
-        value = r.value[0]==L'0' ? L"Uncapped" : fps;
+        swprintf(fps,32,L"%ls 帧/秒",r.value);
+        value = r.value[0]==L'0' ? L"不限帧率" : fps;
       }
-      if (open) value=L"Open   ›";
+      if (open) value=L"打开   ›";
       if (r.is_int) {
         const auto color=g_br_accent->GetColor();
         if (inverse) g_br_accent->SetColor(g_br_ink->GetColor());
@@ -136,7 +144,7 @@ void draw_settings_screen() {
   const float width = layout.row(0).w;
   const auto back=layout.back();
   if (back.hover()) fill_rrect(back.x,back.y,back.w,back.h,sc(6),g_br_glass2);
-  text_out_line(g_f_h2,back.x,back.y,back.w,back.h,L"‹  Settings",g_br_sub,
+  text_out_line(g_f_h2,back.x,back.y,back.w,back.h,L"‹  设置",g_br_sub,
                 DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   if (int(g_set_rows.size()) < k_settings_total_rows) return;
   static int last_section=-1;
@@ -151,7 +159,7 @@ void draw_settings_screen() {
 
 
   if (!layout.appearance && group.row_count>settings_window) {
-    const auto range=std::to_wstring(first+1)+L"–"+std::to_wstring(end)+L" of "+std::to_wstring(group.row_count);
+    const auto range=std::to_wstring(first+1)+L"–"+std::to_wstring(end)+L" / "+std::to_wstring(group.row_count);
     text_out_line(g_f_small,x+width-sx(128),sy(114),sx(112),sy(56),range.c_str(),g_br_sub,
                   DWRITE_TEXT_ALIGNMENT_TRAILING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     const float track=sy(76*settings_window-8), unit=track/group.row_count;
@@ -179,16 +187,16 @@ void draw_settings_screen() {
   else draw_preference_preview(section,preview);
   if (g_controller_active) {
     const auto& r=g_set_rows[g_set_nav.selected_row_id()];
-    const wchar_t* action=r.is_bool ? L"Toggle" :
-                           g_set_selected==26 || g_set_selected==k_feedback_setting_row ? L"Open" : L"Change";
+    const wchar_t* action=r.is_bool ? L"切换" :
+                           g_set_selected==26 || g_set_selected==k_feedback_setting_row ? L"打开" : L"更改";
     if (layout.appearance) {
       if (r.is_int || (r.is_choice && g_set_selected!=26))
-        draw_controller_footer({{L'<',L"Adjust"},{L'X',L"Next group"},{L'B',L"Back"}});
-      else draw_controller_footer({{L'A',action},{L'X',L"Next group"},{L'B',L"Back"}});
+        draw_controller_footer({{L'<',L"调整"},{L'X',L"下一组"},{L'B',L"返回"}});
+      else draw_controller_footer({{L'A',action},{L'X',L"下一组"},{L'B',L"返回"}});
     } else if (r.is_int || r.is_choice)
-      draw_controller_footer({{L'<',L"Adjust"},{L'T',L"Change section"},{L'B',L"Back"}});
+      draw_controller_footer({{L'<',L"调整"},{L'T',L"切换分类"},{L'B',L"返回"}});
     else if (g_set_selected==4 || g_set_selected==14)
-      draw_controller_footer({{L'T',L"Change section"},{L'B',L"Back"}});
-    else draw_controller_footer({{L'A',action},{L'T',L"Change section"},{L'B',L"Back"}});
+      draw_controller_footer({{L'T',L"切换分类"},{L'B',L"返回"}});
+    else draw_controller_footer({{L'A',action},{L'T',L"切换分类"},{L'B',L"返回"}});
   }
 }

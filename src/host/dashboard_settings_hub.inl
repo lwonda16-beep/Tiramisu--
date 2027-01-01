@@ -5,24 +5,24 @@ void settings_summary(int section,wchar_t (&out)[96]) {
   auto value=[](int row) { return g_set_rows[row].value; };
   auto on=[&](int row) { return value(row)[0]==L'1'; };
   switch(section) {
-    case 0: swprintf(out,96,L"%ls%% deadzone  ·  %ls",value(15),on(3)?L"Rumble on":L"Rumble off"); break;
+    case 0: swprintf(out,96,L"死区 %ls%%  ·  %ls",value(15),on(3)?L"振动开":L"振动关"); break;
     case 1:
-      if (value(13)[0]==L'0') swprintf(out,96,L"Uncapped  ·  %ls%% scale",value(18));
-      else swprintf(out,96,L"%ls fps  ·  %ls%% scale",value(13),value(18));
+      if (value(13)[0]==L'0') swprintf(out,96,L"不限帧率  ·  缩放 %ls%%",value(18));
+      else swprintf(out,96,L"%ls 帧/秒  ·  缩放 %ls%%",value(13),value(18));
       break;
-    case 2: swprintf(out,96,L"%ls  ·  %ls",value(22),on(25)?L"Animated":L"Still"); break;
-    case 3: swprintf(out,96,L"%ls  ·  %ls ms buffer",value(45),value(16)); break;
-    case 4: swprintf(out,96,L"%ls  ·  %ls",on(56)?L"24-hour":L"12-hour",on(47)?L"Mods on":L"Mods off"); break;
-    case 5: swprintf(out,96,L"Memory: %ls",value(14)); break;
-    case 6: swprintf(out,96,L"Crash reports %ls",on(21)?L"on":L"off"); break;
-    case 7: swprintf(out,96,L"Preferences only"); break;
+    case 2: swprintf(out,96,L"%ls  ·  %ls",value(22),on(25)?L"动态":L"静态"); break;
+    case 3: swprintf(out,96,L"%ls  ·  缓冲 %ls 毫秒",value(45),value(16)); break;
+    case 4: swprintf(out,96,L"%ls  ·  %ls",on(56)?L"24 小时制":L"12 小时制",on(47)?L"模组开":L"模组关"); break;
+    case 5: swprintf(out,96,L"内存 %ls",value(14)); break;
+    case 6: swprintf(out,96,L"崩溃报告 %ls",on(21)?L"开启":L"关闭"); break;
+    case 7: swprintf(out,96,L"仅重置偏好设置"); break;
   }
 }
 
 void draw_settings_hub(const preference_layout& layout) {
   static constexpr const wchar_t* labels[]={
-    L"Input",L"Display",L"Appearance",L"Audio",
-    L"Console",L"Compatibility",L"Help & feedback",L"Restore defaults"
+    L"输入",L"显示",L"外观",L"音频",
+    L"主机",L"兼容性",L"帮助与反馈",L"恢复默认设置"
   };
   static_assert(std::size(labels)==k_settings_sidebar_item_count);
   int focus=g_set_nav.sidebar_index();
@@ -30,7 +30,7 @@ void draw_settings_hub(const preference_layout& layout) {
     if (layout.category(i).hover()) focus=i;
   const auto first=layout.category(0);
   const auto last=layout.category(k_settings_sidebar_item_count-1);
-  text_out_line(g_f_hero,first.x,sy(92),sx(710),sy(90),L"Settings",g_br_white,
+  text_out_line(g_f_hero,first.x,sy(92),sx(710),sy(90),L"设置",g_br_white,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   static int previous=-1;
   static float age=0;
@@ -61,9 +61,9 @@ void draw_settings_hub(const preference_layout& layout) {
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
   const bool reset=focus==k_settings_reset_sidebar_idx;
-  const auto hint=reset ? L"Select twice to restore preferences. Your games and play history stay on this console."
+  const auto hint=reset ? L"选择两次以重置偏好设置。游戏和游玩记录会保留在本机。"
                         : k_settings_section_defs[focus].description;
   text_out_line(g_f_body,first.x,last.y+last.h+sy(15),sx(1320),sy(46),hint,g_br_white,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
-  draw_controller_footer({{L'A',reset?L"Restore":L"Open"},{L'B',L"Home"}});
+  draw_controller_footer({{L'A',reset?L"恢复":L"打开"},{L'B',L"主页"}});
 }

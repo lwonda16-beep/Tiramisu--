@@ -46,7 +46,7 @@
       longan::usb_storage::start_install_by_id(gm.usb_id, gm.name);
     } else {
       g_pending_launch = {gm.name, {}, {}};
-      longan::ui_toast(L"Launching " + u82ws(gm.name) + L"…", 3.0f);
+      longan::ui_toast(L"正在启动 " + u82ws(gm.name) + L"…", 3.0f);
     }
   }
 
@@ -86,7 +86,7 @@
       } else {
         longan::usb_storage::poll(true);
         rescan_games("manual");
-        longan::ui_toast(L"Library rescanned",2.f);
+        longan::ui_toast(L"已重新扫描游戏库",2.f);
       }
       return;
     }
@@ -152,12 +152,12 @@
       else record.collection=(record.collection+1)%3;
       if(!history.save()) {
         record=old;
-        longan::ui_toast(L"Could not save collection.",3.f);
+        longan::ui_toast(L"无法保存游戏合集。",3.f);
         return;
       }
       refresh_catalog();
-      longan::ui_toast(row==(ui.media?4:3) ? (record.favorite?L"Added to Favorites":L"Removed from Favorites") :
-          record.collection==1 ? L"Added to Up next" : record.collection==2 ? L"Marked finished" : L"Removed from collection",2.f);
+      longan::ui_toast(row==(ui.media?4:3) ? (record.favorite?L"已加入收藏":L"已取消收藏") :
+          record.collection==1 ? L"已加入待玩列表" : record.collection==2 ? L"已标为已通关" : L"已从合集中移除",2.f);
       if(g_screen==longan::UI_LIBRARY && (longan::catalog.slot(g_selected)<0 ||
                                          g_games[g_selected].name!=ui.key)) ui.close();
       longan::ui_sfx_confirm();
@@ -168,7 +168,7 @@
       auto& record = history.titles[ui.key];
       record.x = ui.draft.x;
       record.y = ui.draft.y;
-      if (!history.save()) longan::ui_toast(L"Could not save artwork framing.",3.f);
+      if (!history.save()) longan::ui_toast(L"无法保存图片裁剪设置。",3.f);
       ui.back();
     } else if (row == 0) {
       ui.close();

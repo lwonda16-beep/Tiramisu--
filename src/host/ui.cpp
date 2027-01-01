@@ -22,6 +22,7 @@
 #include "cover_art.h"
 #include "launch_failure.h"
 #include "launch_stage.h"
+#include "launch_zh.h"
 #include "launch_verdict.h"
 #include "settings.h"
 #include "steam_client.h"
@@ -216,70 +217,70 @@ int selected_settings_section() {
 bool launch_failure_card_on_screen();
 
 constexpr const wchar_t* k_setting_help[] = {
-    L"Auto detects devices. Controller lets the keyboard act as a gamepad.",
-    L"How fast the pointer moves with the stick.",
-    L"How fast the controller scrolls through a page.",
-    L"Feel rumble effects from supported games.",
-    L"Reports this Windows version to guest apps.",
-    L"Reports a Windows 11 build to compatible guest apps.",
-    L"Enables write tracking for guest runtimes that request it.",
-    L"Enables Steam account linking on the console.",
-    L"Shows the transfer address and QR code on the TV.",
-    L"Adds an FPS indicator to the on-screen overlay.",
-    L"Shows runtime and console information on the TV.",
-    L"Enables the Shift+Tab shortcut for the in-game menu.",
-    L"Synchronizes presentation with the display refresh where supported.",
-    L"Limits the runtime's target frame rate. Off removes the cap.",
-    L"Xbox limits games to 5,120 MB, and available memory can lower this value. Configure a lower budget in settings.ini or a game's profile.",
-    L"Ignores small stick movements around the controller's neutral position.",
-    L"Shorter buffers reduce delay. Increase this if you hear clicks or dropouts.",
-    L"Reuses compiled shaders in runtime paths that support caching.",
-    L"Lower the scale for a smoother frame rate. Raise it for a sharper picture.",
-    L"Lower texture quality if a game runs out of memory.",
-    L"Enables the runtime's FSB5 decoding path.",
-    L"Sends anonymous crash codes and launch outcomes to help improve Tiramisu.",
-    L"Use left and right to try colors. Your choice also tints the dashboard background.",
-    L"Choose the backdrop behind the menus.",
-    L"Adjust the brightness behind menus. Game artwork has its own dimming control.",
-    L"Pause the theme without hiding game artwork.",
-    L"Preview effects and save motion presets.",
-    L"Checks GitHub for a newer Tiramisu release at startup and shows what changed.",
-    L"Plays the startup animation when opening Tiramisu.",
-    L"Enables TFX spatial upscaling (FSR 1 EASU+RCAS, integer, or RCAS-only) on D3D11 guests.",
-    L"Selects TFX scaling path: auto, fsr1, integer (pixel-art), or rcas (native sharpen).",
-    L"Sets the internal render resolution override when TFX upscaling is active (720p default).",
-    L"Adjusts TFX RCAS sharpening intensity from 0 (soft) to 100 (maximum crispness).",
-    L"Controls TFX Frame Generation per game: off (default), auto (adaptive), or on (forced).",
-    L"Stream video to OBS on your local network. Add /stream to the console address. Audio stays on the console.",
-    L"Sets the captured resolution. Native captures the display size; smaller sizes cost less bandwidth.",
-    L"Sets the H.264 bitrate. Higher is sharper and needs more network headroom.",
-    L"Sets the capture frame rate. Present follows the game's own frame rate.",
-    L"Opens a form for feature requests and bug reports.",
-    L"Show the selected game across Home, in a banner, or keep your own background.",
-    L"Gently pan title art and respond to the pointer. Respects reduced motion.",
-    L"Use the selected artwork to tint the focus ring and Play button.",
-    L"Fade Home to artwork and a clock when Home is idle. Press any button to wake.",
-    L"A short pulse when moving between games. Requires controller vibration.",
-    L"Darken title backgrounds without affecting your covers or menus.",
-    L"Choose Glass or Velvet for menu and startup sounds, or Silent to turn them off.",
-    L"Play a short logo reveal instead of the full startup movie when enabled.",
-    L"Allow installed mods to load. Each game keeps its own switches when this is off.",
-    L"Use Developer Scratch for new installs when available. Restart Tiramisu to apply. Existing games stay in place.",
-    L"Set how many recent messages the console log keeps in view. Open Tools to read them.",
-    L"Defer committing memory for allocations above this size. Leave at 16 MB unless troubleshooting a game.",
-    L"Use depth data to recover newly visible surfaces during frame generation. Turn off to test visual artifacts.",
-    L"Keep the game interface separate from generated frames when supported.",
-    L"Use camera movement to align generated frames. Turn off if motion looks unstable.",
-    L"Adjust navigation and confirmation sounds without changing game audio.",
-    L"Seconds before Home switches to the gallery. Requires Idle gallery and full-screen title art.",
-    L"Use a 24-hour clock on Home, in the gallery and across the dashboard.",
-    L"Games see the left and right sticks swapped. Per-title profiles can override.",
-    L"Inverts the left stick vertical axis in games.",
-    L"Inverts the right stick vertical axis in games (camera invert).",
-    L"Games see LT and RT swapped.",
-    L"Trigger pull below this reads as released; above it rescales. 0 is off.",
-    L"Extra stick deadzone games see, for drift or games with none. 0 is off.",
-    L"Stick sensitivity games see. 100 is unchanged.",
+    L"自动识别设备。选择手柄模式可用键盘模拟手柄。",
+    L"调整摇杆控制指针的速度。",
+    L"调整手柄滚动页面的速度。",
+    L"在支持振动的游戏中启用手柄振动。",
+    L"向游戏报告此 Windows 版本。",
+    L"向兼容的游戏报告 Windows 11 版本号。",
+    L"为需要跟踪内存写入的运行环境启用此功能。",
+    L"允许在主机上关联 Steam 账户。",
+    L"在电视上显示传输地址和二维码。",
+    L"在游戏画面上显示帧率。",
+    L"在电视上显示运行环境和主机信息。",
+    L"按 Shift+Tab 打开游戏内快捷菜单。",
+    L"在支持的游戏中使画面与显示器刷新同步。",
+    L"限制目标帧率。关闭后不限制帧率。",
+    L"Xbox 游戏内存上限为 5,120 MB，可用内存不足时上限会降低。可在 settings.ini 或单个游戏的配置中调低。",
+    L"忽略摇杆在中心位置附近的轻微移动。",
+    L"缓冲越短，延迟越低。若出现爆音或声音断续，请增大缓冲。",
+    L"在支持缓存的渲染路径中复用已编译的着色器。",
+    L"降低比例可使画面更流畅，提高比例可让画面更清晰。",
+    L"游戏内存不足时，可降低纹理质量。",
+    L"启用运行环境内置的 FSB5 音频解码。",
+    L"发送匿名崩溃代码和启动结果，帮助改进 Tiramisu。",
+    L"按左右键预览颜色，主界面背景会随之变色。",
+    L"选择菜单背景。",
+    L"调整菜单背景亮度。游戏背景图的亮度可单独设置。",
+    L"暂停主题动画，保留游戏背景图。",
+    L"预览动画效果并保存预设。",
+    L"启动时在 GitHub 上检查 Tiramisu 新版本并显示更新内容。",
+    L"打开 Tiramisu 时播放启动动画。",
+    L"为 D3D11 游戏启用 TFX 空间放大，支持 FSR 1、整数缩放和仅 RCAS 锐化。",
+    L"可选自动、FSR 1、整数缩放（像素风）或 RCAS（原生分辨率锐化）。",
+    L"指定启用 TFX 放大时的内部渲染分辨率，默认为 720p。",
+    L"设置 TFX RCAS 锐化强度，0 最柔和，100 最锐利。",
+    L"逐个游戏设置 TFX 帧生成，可选关闭（默认）、自动（自适应）或开启（强制）。",
+    L"将视频串流到局域网内的 OBS。在主机地址后添加 /stream，音频仍由主机播放。",
+    L"原生分辨率与显示器一致，降低采集分辨率可节省带宽。",
+    L"设置 H.264 码率。码率越高，画面越清晰，占用的带宽也越多。",
+    L"设置采集帧率。选择跟随游戏时使用游戏实际帧率。",
+    L"打开功能建议和问题反馈表单。",
+    L"将游戏背景图铺满主页、显示为横幅或保留自选背景。",
+    L"游戏背景图会缓慢平移并跟随指针。启用减少动态效果后会停用。",
+    L"根据游戏背景图调整焦点边框和开始按钮的颜色。",
+    L"主页闲置时淡入游戏背景图和时钟，按任意键唤醒。",
+    L"切换游戏时短暂振动。需开启手柄振动。",
+    L"调暗游戏背景图，不影响封面和菜单亮度。",
+    L"选择玻璃或丝绒音效，也可将菜单和启动音效设为静音。",
+    L"开启后仅播放简短的标志动画，跳过完整启动影片。",
+    L"允许加载已安装的模组。关闭后仍保留各游戏的模组开关设置。",
+    L"若开发者临时存储可用，优先用于新安装的游戏。重启后生效，已有游戏位置不变。",
+    L"设置主机日志显示的最近消息条数。可在工具中查看。",
+    L"对超过此大小的内存分配延迟提交。建议保留 16 MB，仅在排查故障时调整。",
+    L"利用深度数据还原新出现的表面。若生成帧有异常，可尝试关闭。",
+    L"在支持的游戏中，将界面与生成的画面分开处理。",
+    L"根据镜头移动对齐生成的画面。若画面不稳定，可尝试关闭。",
+    L"调整导航和确认音效的音量，不改变游戏音量。",
+    L"设置主页进入画廊前的等待秒数。需启用闲置画廊和全屏游戏背景图。",
+    L"在主页、画廊及其他主界面使用 24 小时制。",
+    L"在游戏中交换左右摇杆。可为单个游戏另外设置。",
+    L"在游戏中反转左摇杆的上下方向。",
+    L"在游戏中反转右摇杆的上下方向（反转视角）。",
+    L"在游戏中交换 LT 和 RT。",
+    L"低于阈值视为松开扳机，超出部分按比例映射。设为 0 可关闭。",
+    L"为摇杆漂移或没有死区设置的游戏增加死区。设为 0 可关闭。",
+    L"调整游戏内摇杆灵敏度。100 为原始灵敏度。",
 };
 static_assert(std::size(k_setting_help) == k_settings_total_rows);
 
@@ -392,7 +393,7 @@ std::wstring g_upload_label;
 std::vector<ui_tool_item> g_tools;
 int g_tool_selected = 0;
 std::wstring g_tool_result;
-std::wstring g_tools_title = L"Console Tools";
+std::wstring g_tools_title = L"主机工具";
 
 std::string wstring_to_utf8(const std::wstring& w) {
   if (w.empty()) return {};
@@ -430,7 +431,7 @@ size_t g_steam_downloading = 0;
 bool g_steam_signed_in = false;
 uint64_t g_steam_id64 = 0;
 std::wstring g_steam_persona;
-std::wstring g_steam_status_line = L"Sign in with Steam QR to browse & download purchases";
+std::wstring g_steam_status_line = L"扫码登录 Steam，浏览并下载已购游戏";
 std::vector<ui_steam_friend> g_steam_friends;
 std::vector<ui_steam_ach> g_steam_achs;
 
@@ -508,7 +509,7 @@ void ensure_store_category_loaded(int kind, bool force = false) {
       c.items = std::move(items);
     } else {
       c.loaded = false;
-      c.err = err.empty() ? "Failed to load Steam Store" : err;
+      c.err = err.empty() ? "Steam 商店加载失败" : err;
     }
   }).detach();
 }
@@ -1037,7 +1038,7 @@ island_context resolve_island_context() {
       }
     }
     ctx.kind = island_ctx_kind::steam_download;
-    ctx.label = active->title.empty() ? L"Downloading" : active->title;
+    ctx.label = active->title.empty() ? L"正在下载" : active->title;
     ctx.queued = !active->downloading && active->queued;
     ctx.progress = ctx.queued ? 0.0f : std::clamp(active->download_pct, 0.0f, 1.0f);
     swprintf(ctx.pct_buf, 16, L"%d%%",
@@ -1046,7 +1047,7 @@ island_context resolve_island_context() {
   }
   if (g_island_guest_running) {
     ctx.kind = island_ctx_kind::guest_running;
-    ctx.label = g_island_running_game.empty() ? L"Game Running" : g_island_running_game;
+    ctx.label = g_island_running_game.empty() ? L"游戏运行中" : g_island_running_game;
     return ctx;
   }
   return ctx;
@@ -1099,18 +1100,18 @@ nav_layout get_nav_layout() {
   GetLocalTime(&st);
   int hr12 = st.wHour % 12;
   if (hr12 == 0) hr12 = 12;
-  const wchar_t* ampm = (st.wHour >= 12) ? L"PM" : L"AM";
-  static const wchar_t* kDays[7] = {L"Sun", L"Mon", L"Tue", L"Wed", L"Thu", L"Fri", L"Sat"};
-  static const wchar_t* kMons[12] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun",
-                                     L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
+  const wchar_t* ampm = (st.wHour >= 12) ? L"下午" : L"上午";
+  static const wchar_t* kDays[7] = {L"周日", L"周一", L"周二", L"周三", L"周四", L"周五", L"周六"};
+  static const wchar_t* kMons[12] = {L"1月", L"2月", L"3月", L"4月", L"5月", L"6月",
+                                     L"7月", L"8月", L"9月", L"10月", L"11月", L"12月"};
   if (style.clock_24h) swprintf(n.time_buf,32,L"%02d:%02d",int(st.wHour),int(st.wMinute));
-  else swprintf(n.time_buf, 32, L"%d:%02d %s", hr12, (int)st.wMinute, ampm);
-  swprintf(n.date_buf, 32, L"%s, %s %d", kDays[st.wDayOfWeek % 7],
+  else swprintf(n.time_buf, 32, L"%ls%d:%02d", ampm, hr12, (int)st.wMinute);
+  swprintf(n.date_buf, 32, L"%ls %ls%d日", kDays[st.wDayOfWeek % 7],
            kMons[(st.wMonth >= 1 && st.wMonth <= 12) ? st.wMonth - 1 : 0],
            (int)st.wDay);
 
   // Keep the neighboring metrics in place as the time and date change.
-  n.clock_w = sx(89.0f);
+  n.clock_w = sx(106.0f);
 
   // Fixed island matching the Home right column [right_x, right_x + right_w]
   n.island_x = cols.right_x;
@@ -1222,7 +1223,7 @@ void draw_dashboard_metrics(const nav_layout& nl) {
   const bool pad = g_status_input == dashboard_input::controller;
   const bool charging_only = pad && g_status_battery.charging && g_status_battery.percent < 0;
   text_out_line(g_f_small, input_x, label_y, right - input_x, sy(19.0f),
-                charging_only ? L"Charging" : pad ? L"PAD" : L"INPUT", g_br_dim);
+                charging_only ? L"充电中" : pad ? L"手柄" : L"输入", g_br_dim);
   if (g_status_input == dashboard_input::keyboard_mouse) {
     draw_keyboard_mouse_status(input_x, value_y + sy(13.0f), right - input_x);
     return;
@@ -1233,11 +1234,11 @@ void draw_dashboard_metrics(const nav_layout& nl) {
     const auto& battery = g_status_battery;
     switch (battery.power) {
       case controller_power::wired: input_value = L"USB"; break;
-      case controller_power::empty: input_value = L"Empty"; break;
-      case controller_power::low: input_value = L"Low"; break;
-      case controller_power::medium: input_value = L"Med"; break;
-      case controller_power::full: input_value = L"Full"; break;
-      default: input_value = charging_only ? L"" : L"Ready"; break;
+      case controller_power::empty: input_value = L"无电"; break;
+      case controller_power::low: input_value = L"低"; break;
+      case controller_power::medium: input_value = L"中"; break;
+      case controller_power::full: input_value = L"满"; break;
+      default: input_value = charging_only ? L"" : L"就绪"; break;
     }
     if (battery.percent >= 0) {
       swprintf(percent, std::size(percent), L"%d%%", battery.percent);
@@ -1289,7 +1290,7 @@ void draw_top_navigation() {
       fill_rrect(center - mark * .5f, nl.nav_y + nl.nav_h - sy(5), mark,
                  sy(4), sc(2), g_br_accent);
       const wchar_t* names[UI_TAB_COUNT] = {
-          L"Home", L"Library", L"Steam", L"Tools", L"Settings"};
+          L"主页", L"游戏库", L"Steam", L"工具", L"设置"};
       for (int i = 0; i < UI_TAB_COUNT; ++i) {
         const float tx = nl.nav_x + i * pill_w;
         const bool active = (target_tab == i);
@@ -1616,7 +1617,7 @@ int title_index() {
 
 void draw_preview_caption(float x, float y, float w, float h, const std::wstring& name) {
   draw_section_icon(11, x, y + (h - sc(24)) * .5f, g_br_accent, 24);
-  const std::wstring caption = L"Click to select " + name;
+  const std::wstring caption = L"点击选择 " + name;
   text_out_line(g_f_nav, x + sx(36), y, w - sx(36), h, caption.c_str(), g_br_white,
                 DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
 }
@@ -1682,24 +1683,24 @@ void draw_home_screen() {
         if (shown != g_selected) {
           draw_preview_caption(x, l.play.y, sx(770), l.play.h, game->name);
         } else {
-          draw_shelf_action(l.play, L'A', (game->is_external && !game->win32_readable) ? L"Install" : L"Play", g_br_xbox_a, true);
-          draw_shelf_action(l.details,L'Y',L"Details",g_br_xbox_y,false);
+          draw_shelf_action(l.play, L'A', (game->is_external && !game->win32_readable) ? L"安装" : L"开始", g_br_xbox_a, true);
+          draw_shelf_action(l.details,L'Y',L"详情",g_br_xbox_y,false);
           if (game->has_alternate_exe)
-            draw_shelf_action(l.executables, L'X', L"Switch exe", g_br_xbox_x, false);
+            draw_shelf_action(l.executables, L'X', L"切换程序", g_br_xbox_x, false);
         }
       } else {
-        text_out_line(g_f_hero, x, sy(192), l.width, sy(84), L"Welcome to Tiramisu", g_br_white);
+        text_out_line(g_f_hero, x, sy(192), l.width, sy(84), L"欢迎使用 Tiramisu", g_br_white);
         text_out_line(g_f_nav, x, sy(288), l.width, sy(40),
-                      L"Transfer a game from your phone or PC, or open Steam to install one.", g_br_sub);
-        draw_shelf_action(l.play, L'A', L"Transfer", g_br_xbox_a, true);
+                      L"从手机或电脑传输游戏，也可以打开 Steam 安装游戏。", g_br_sub);
+        draw_shelf_action(l.play, L'A', L"传输", g_br_xbox_a, true);
       }
     }
   }
   const auto& header = l.library;
   const auto& link = l.view_all;
   const bool expandable = home_cards.count > game_columns;
-  const wchar_t* heading = !total ? L"Library" : home_cards.recent_count
-                               ? L"Continue playing" : L"Your games";
+  const wchar_t* heading = !total ? L"游戏库" : home_cards.recent_count
+                               ? L"继续游戏" : L"我的游戏";
   motion_heading(x, header.y + sy(6), header.w, sy(36), heading);
   if (expandable) {
     // A single reversible hint beside the heading, with the entire label clickable.
@@ -1710,7 +1711,7 @@ void draw_home_screen() {
     g_ctx->DrawLine({cx, cy + d}, {cx + sx(7), cy - d}, ink, sc(2));
   }
   const float pad = g_controller_active ? sx(54) : 0.f;
-  const auto label = total ? L"All games  ·  " + std::to_wstring(total) : std::wstring(L"Library");
+  const auto label = total ? L"全部游戏  ·  " + std::to_wstring(total) : std::wstring(L"游戏库");
   text_out_line(g_f_nav, link.x, link.y, link.w - pad, link.h, label.c_str(),
                 link.hover() ? g_br_accent : g_br_white, DWRITE_TEXT_ALIGNMENT_TRAILING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
@@ -1718,15 +1719,15 @@ void draw_home_screen() {
     draw_bumper_pill(link.x + link.w - sx(40), link.y + sy(7), sx(40), sy(34), L"RB");
   if (g_upload_total > 0 && g_upload_done < g_upload_total) {
     wchar_t progress[40]{};
-    swprintf(progress, std::size(progress), L"Transferring  %d%%",
+    swprintf(progress, std::size(progress), L"正在传输  %d%%",
              int(100.0 * g_upload_done / g_upload_total));
     text_out_line(g_f_body, link.x - sx(260), link.y, sx(240), link.h, progress, g_br_sub,
                   DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
   }
   if (!total) {
-    text_out_line(g_f_h2, x, l.tile(0).y + sy(30), l.width, sy(48), L"No games installed", g_br_white);
+    text_out_line(g_f_h2, x, l.tile(0).y + sy(30), l.width, sy(48), L"尚未安装游戏", g_br_white);
     text_out_line(g_f_body, x, l.tile(0).y + sy(78), l.width, sy(32),
-                  L"Your library will appear here after the first install.", g_br_sub);
+                  L"安装首款游戏后，可在这里查看游戏库。", g_br_sub);
   }
   g_ctx->PushAxisAlignedClip({0, l.top - sy(8), g_w, l.bottom + sy(8)}, D2D1_ANTIALIAS_MODE_ALIASED);
   for (int i = 0; i < l.end(); ++i) {
@@ -1939,7 +1940,7 @@ void draw_steam_screen() {
   const float ax = l.sb_x + l.sb_pad;
   if (g_steam_signed_in) {
     const std::wstring persona =
-        g_steam_persona.empty() ? L"Steam User" : g_steam_persona;
+        g_steam_persona.empty() ? L"Steam 用户" : g_steam_persona;
     const float av_sz = sc(54.0f);
     const float av_y = l.acct_y + sy(16.0f);
     fill_rrect(ax, av_y, av_sz, av_sz, av_sz * 0.5f, g_br_stm_blue_dim);
@@ -1962,12 +1963,12 @@ void draw_steam_screen() {
     D2D1_ELLIPSE odot{{tx + sc(5.0f), av_y + sy(40.0f)}, sc(4.5f), sc(4.5f)};
     g_ctx->FillEllipse(&odot, g_br_stm_online);
     text_out_line(g_f_small, tx + sx(15.0f), av_y + sy(29.0f), tw - sx(15.0f),
-                  sy(22.0f), g_social_needs_relink ? L"Re-link required" : L"Linked", g_br_stm_gray,
+                  sy(22.0f), g_social_needs_relink ? L"需重新关联" : L"已关联", g_br_stm_gray,
                   DWRITE_TEXT_ALIGNMENT_LEADING,
                   DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
     const std::wstring games_line =
-        std::to_wstring(g_steam_library.size()) + L" games";
+        std::to_wstring(g_steam_library.size()) + L" 款游戏";
     text_out_line(g_f_small, ax, l.acct_y + sy(88.0f), l.sb_inner_w, sy(24.0f),
                   games_line.c_str(), g_br_stm_gray,
                   DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -1976,16 +1977,16 @@ void draw_steam_screen() {
     text_out_line(g_f_h2, ax, l.acct_y + sy(16.0f), l.sb_inner_w, sy(32.0f),
                   L"Steam", g_br_stm_white);
     text_out_line(g_f_body, ax, l.acct_y + sy(54.0f), l.sb_inner_w, sy(24.0f),
-                  L"Not signed in", g_br_stm_gray);
+                  L"未登录", g_br_stm_gray);
     text_out_line(g_f_small, ax, l.acct_y + sy(86.0f), l.sb_inner_w, sy(22.0f),
-                  L"Scan QR to link your account", g_br_stm_blue_hi);
+                  L"扫码关联账户", g_br_stm_blue_hi);
   }
   g_ctx->DrawLine({ax, l.acct_y + l.acct_h - sy(6.0f)},
                   {ax + l.sb_inner_w, l.acct_y + l.acct_h - sy(6.0f)},
                   g_br_stm_border, sc(1.0f));
 
   // Steam sections
-  const wchar_t* sec_labels[3] = {L"Library", L"Store", L"Downloads"};
+  const wchar_t* sec_labels[3] = {L"游戏库", L"商店", L"下载"};
   const int sec_counts[3] = {(int)g_steam_library.size(), -1,
                              (int)g_steam_downloading};
   for (int i = 0; i < 3; ++i) {
@@ -2021,7 +2022,7 @@ void draw_steam_screen() {
     }
   }
 
-  const wchar_t* action_labels[] = {L"Search", L"Friends", L"Notifications"};
+  const wchar_t* action_labels[] = {L"搜索", L"好友", L"通知"};
   for (int i = steam_search_row; i <= steam_notifications_row; ++i) {
     const float ry = steam_panel_sidebar_y(l, i);
     const bool focus = g_steam_focus == steam_focus_zone::sidebar && g_steam_sidebar_idx == i;
@@ -2039,8 +2040,8 @@ void draw_steam_screen() {
   if (g_steam_signed_in) {
     struct util_row { float y; const wchar_t* label; int idx; };
     const util_row utils[2] = {
-        {l.relink_y, L"Re-Link QR", steam_relink_row},
-        {l.signout_y, L"Sign Out", steam_signout_row},
+        {l.relink_y, L"重新扫码", steam_relink_row},
+        {l.signout_y, L"退出登录", steam_signout_row},
     };
     for (const auto& u : utils) {
       const bool foc =
@@ -2060,7 +2061,7 @@ void draw_steam_screen() {
 
   if (g_steam_panel != steam_panel::none && !g_detail_open) {
     draw_steam_panel(l);
-    draw_controller_footer({{L'A', L"Select"}, {L'B', L"Close"}});
+    draw_controller_footer({{L'A', L"选择"}, {L'B', L"关闭"}});
     return;
   }
 
@@ -2073,13 +2074,13 @@ void draw_steam_screen() {
       stroke_rrect(l.cnt_x, l.cnt_y + sy(24.0f), l.cnt_w, sy(140.0f), sc(14.0f),
                    g_br_stm_border, sc(1.1f));
       text_out_line(g_f_h2, l.cnt_x + sx(28.0f), l.cnt_y + sy(52.0f),
-                    l.cnt_w - sx(56.0f), sy(32.0f), L"No Steam games in library",
+                    l.cnt_w - sx(56.0f), sy(32.0f), L"库中没有 Steam 游戏",
                     g_br_stm_white);
       text_out_line(g_f_body, l.cnt_x + sx(28.0f), l.cnt_y + sy(92.0f),
                     l.cnt_w - sx(56.0f), sy(26.0f),
                     g_steam_signed_in
-                        ? L"Press Refresh to reload your owned Steam titles."
-                        : L"Sign in with Steam QR or browse the Store from the sidebar.",
+                        ? L"按刷新重新加载已拥有的 Steam 游戏。"
+                        : L"扫码登录 Steam，或从侧栏浏览商店。",
                     g_br_stm_gray);
     } else {
       const int sel_clamped = std::clamp(g_steam_selected, 0, total - 1);
@@ -2130,7 +2131,7 @@ void draw_steam_screen() {
           const float bw = sx(74.0f);
           const float bh = sy(22.0f);
           fill_rrect(bx, by, bw, bh, sc(6.0f), g_br_stm_blue);
-          text_out_line(g_f_btn, bx, by, bw, bh, L"Installed", g_br_stm_white,
+          text_out_line(g_f_btn, bx, by, bw, bh, L"已安装", g_br_stm_white,
                         DWRITE_TEXT_ALIGNMENT_CENTER,
                         DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
@@ -2164,7 +2165,7 @@ void draw_steam_screen() {
     }
   } else if (g_steam_section == steam_section::store) {
     ensure_store_category_loaded(g_store_category, false);
-    const wchar_t* cat_names[3] = {L"Top Sellers", L"Specials", L"New Releases"};
+    const wchar_t* cat_names[3] = {L"热销榜", L"特惠", L"新品"};
     const bool in_chips =
         (g_steam_focus == steam_focus_zone::content && g_store_row < 0);
     for (int i = 0; i < 3; ++i) {
@@ -2189,7 +2190,7 @@ void draw_steam_screen() {
     if (l.cnt_x + l.cnt_w > hint_x + sx(80.0f)) {
       text_out_line(g_f_small, hint_x, l.chip_y,
                     (l.cnt_x + l.cnt_w) - hint_x, l.chip_h,
-                    L"Find a game with Search", g_br_stm_gray,
+                    L"使用搜索查找游戏", g_br_stm_gray,
                     DWRITE_TEXT_ALIGNMENT_TRAILING,
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
@@ -2213,7 +2214,7 @@ void draw_steam_screen() {
 
     if (loading && items.empty()) {
       text_out_line(g_f_body, l.cnt_x, l.store_y0 + sy(18.0f), l.cnt_w,
-                    sy(32.0f), L"Loading store...", g_br_stm_blue_hi);
+                    sy(32.0f), L"正在加载商店…", g_br_stm_blue_hi);
     } else if (!err.empty() && items.empty()) {
       fill_rrect(l.cnt_x, l.store_y0, l.cnt_w, sy(92.0f), sc(12.0f), g_br_stm_panel);
       stroke_rrect(l.cnt_x, l.store_y0, l.cnt_w, sy(92.0f), sc(12.0f),
@@ -2223,10 +2224,10 @@ void draw_steam_screen() {
                     l.cnt_w - sx(40.0f), sy(28.0f), werr.c_str(), g_br_stm_white);
       text_out_line(g_f_small, l.cnt_x + sx(20.0f), l.store_y0 + sy(48.0f),
                     l.cnt_w - sx(40.0f), sy(24.0f),
-                    L"Select a category chip to retry", g_br_stm_gray);
+                    L"选择分类重试", g_br_stm_gray);
     } else if (loaded && items.empty()) {
       text_out_line(g_f_body, l.cnt_x, l.store_y0 + sy(18.0f), l.cnt_w,
-                    sy(32.0f), L"No titles available in this category.",
+                    sy(32.0f), L"此分类暂无游戏。",
                     g_br_stm_gray);
     } else {
       const int total = static_cast<int>(items.size());
@@ -2265,7 +2266,7 @@ void draw_steam_screen() {
         // Right-side badges & price layout
         float right_cursor = l.cnt_x + l.cnt_w - sx(18.0f);
         const std::wstring wprice = utf8_to_wstring(
-            si.price_str.empty() ? "Steam Store" : si.price_str);
+            si.price_str.empty() ? "Steam 商店" : si.price_str);
         const float pw = std::max(sx(64.0f),
                                   measure_text_width(g_f_nav, wprice.c_str()) + sx(8.0f));
         right_cursor -= pw;
@@ -2311,7 +2312,7 @@ void draw_steam_screen() {
           stroke_rrect(right_cursor, oy, ow_pill, oh_pill, oh_pill * 0.5f,
                        g_br_stm_blue_hi, sc(1.0f));
           text_out_line(g_f_btn, right_cursor, oy, ow_pill, oh_pill,
-                        L"In Library", g_br_stm_blue_hi,
+                        L"已入库", g_br_stm_blue_hi,
                         DWRITE_TEXT_ALIGNMENT_CENTER,
                         DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
@@ -2324,7 +2325,7 @@ void draw_steam_screen() {
                       DWRITE_TEXT_ALIGNMENT_LEADING,
                       DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         const std::wstring wmeta =
-            si.genres.empty() ? (L"App " + std::to_wstring(si.app_id))
+            si.genres.empty() ? (L"应用 " + std::to_wstring(si.app_id))
                               : utf8_to_wstring(si.genres);
         text_out_line(g_f_small, name_x, ry + sy(48.0f), name_w, sy(24.0f),
                       wmeta.c_str(), g_br_stm_gray,
@@ -2338,14 +2339,14 @@ void draw_steam_screen() {
   } else {
     // DOWNLOADS section
     text_out_line(g_f_h2, l.cnt_x, l.cnt_y, l.cnt_w, sy(32.0f),
-                  L"Active Downloads", g_br_stm_white);
+                  L"正在下载", g_br_stm_white);
     const auto dls = get_active_steam_downloads();
     if (dls.empty()) {
       fill_rrect(l.cnt_x, l.dl_y0, l.cnt_w, sy(110.0f), sc(12.0f), g_br_stm_panel);
       stroke_rrect(l.cnt_x, l.dl_y0, l.cnt_w, sy(110.0f), sc(12.0f),
                    g_br_stm_border, sc(1.0f));
       text_out_line(g_f_body, l.cnt_x, l.dl_y0, l.cnt_w, sy(110.0f),
-                    L"No active downloads", g_br_stm_gray,
+                    L"当前没有下载任务", g_br_stm_gray,
                     DWRITE_TEXT_ALIGNMENT_CENTER,
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     } else {
@@ -2378,7 +2379,7 @@ void draw_steam_screen() {
                      (sel || btn_hov) ? g_br_stm_white : g_br_stm_border,
                      sc(1.2f));
         text_out_line(g_f_small, btn_x, btn_y, l.dl_cancel_w, l.dl_cancel_h,
-                      L"Cancel", g_br_stm_white, DWRITE_TEXT_ALIGNMENT_CENTER,
+                      L"取消", g_br_stm_white, DWRITE_TEXT_ALIGNMENT_CENTER,
                       DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
         const float info_x = l.cnt_x + sx(20.0f);
@@ -2389,9 +2390,9 @@ void draw_steam_screen() {
         const int pct_int = (int)std::lround(dj.download_pct * 100.0f);
         const std::wstring pct_state =
             dj.queued
-                ? L"Queued"
+                ? L"已排队"
                 : (std::to_wstring(pct_int) + L"%  ·  " +
-                   (dj.status_str.empty() ? L"Downloading" : dj.status_str));
+                   (dj.status_str.empty() ? L"正在下载" : dj.status_str));
         text_out_line(g_f_small, info_x, ry + sy(40.0f), info_w, sy(20.0f),
                       pct_state.c_str(), g_br_stm_blue_hi);
 
@@ -2425,7 +2426,7 @@ void draw_steam_screen() {
     const float px = l.qr_panel_x + sx(28.0f);
     const float pw = l.qr_panel_w - sx(56.0f);
     text_out_line(g_f_h2, px, l.qr_panel_y + sy(22.0f), pw, sy(34.0f),
-                  L"Sign in with Steam", g_br_stm_white,
+                  L"登录 Steam", g_br_stm_white,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     text_out_line(g_f_small, px, l.qr_panel_y + sy(58.0f), pw, sy(24.0f),
                   g_steam_status_line.c_str(), g_br_stm_blue_hi,
@@ -2434,7 +2435,7 @@ void draw_steam_screen() {
     if (qr_active) {
       draw_qr_in_box(l.qr_box_x, l.qr_box_y, l.qr_box_sz);
       text_out(g_f_small, px, l.qr_box_y + l.qr_box_sz + sy(16.0f), pw, sy(52.0f),
-               L"Scan with the Steam Mobile app to link your account.",
+               L"使用 Steam 手机应用扫码关联账户。",
                g_br_stm_gray, DWRITE_TEXT_ALIGNMENT_CENTER,
                DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     } else {
@@ -2444,13 +2445,13 @@ void draw_steam_screen() {
                    g_br_stm_border, sc(1.0f));
       text_out(g_f_body, l.qr_box_x + sx(16.0f), l.qr_box_y,
                l.qr_box_sz - sx(32.0f), l.qr_box_sz,
-               L"Generating Steam QR code...", g_br_stm_gray,
+               L"正在生成 Steam 二维码…", g_br_stm_gray,
                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
       const bool rhov = ptr_in(l.qr_retry_x, l.qr_retry_y, l.qr_retry_w, l.qr_retry_h);
       fill_rrect(l.qr_retry_x, l.qr_retry_y, l.qr_retry_w, l.qr_retry_h,
                  sc(8.0f), rhov ? g_br_stm_blue_hi : g_br_stm_blue);
       text_out_line(g_f_small, l.qr_retry_x, l.qr_retry_y, l.qr_retry_w,
-                    l.qr_retry_h, L"Retry QR Code", g_br_stm_white,
+                    l.qr_retry_h, L"重新获取二维码", g_br_stm_white,
                     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
   }
@@ -2518,7 +2519,7 @@ void draw_steam_screen() {
     if (g_detail_buy_qr) {
       // BUY HANDOFF body
       text_out_line(g_f_h2, ix, l.det_y + sy(26.0f), iw, sy(36.0f),
-                    L"Buy on Steam", g_br_stm_white);
+                    L"在 Steam 购买", g_br_stm_white);
       text_out_line(g_f_nav, ix, l.det_y + sy(66.0f), iw, sy(28.0f),
                     title.c_str(), g_br_stm_blue_hi);
       const std::string store_url =
@@ -2530,7 +2531,7 @@ void draw_steam_screen() {
       draw_qr_for_text(store_url, qx, qy, qsz);
 
       text_out(g_f_body, ix, qy + qsz + sy(20.0f), iw, sy(88.0f),
-               L"Scan to buy in the Steam app. Then press Refresh - your game appears in the library, ready to download.",
+               L"使用 Steam 手机应用扫码购买，再按刷新即可在库中找到并下载游戏。",
                g_br_stm_gray, DWRITE_TEXT_ALIGNMENT_CENTER,
                DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
 
@@ -2543,7 +2544,7 @@ void draw_steam_screen() {
                      sc(10.0f), g_br_stm_white, sc(2.0f));
       }
       text_out_line(g_f_nav, l.det_act_x, l.det_act_y, l.det_act_w, l.det_act_h,
-                    L"Refresh Library", g_br_stm_white,
+                    L"刷新游戏库", g_br_stm_white,
                     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     } else {
       // DETAIL body
@@ -2571,9 +2572,9 @@ void draw_steam_screen() {
 
       const std::wstring status_tag =
           is_installed
-              ? L"Installed"
-              : (is_owned ? L"In library" : L"Store");
-      std::wstring meta = L"App " + std::to_wstring(g_detail_app_id) +
+              ? L"已安装"
+              : (is_owned ? L"已入库" : L"商店");
+      std::wstring meta = L"应用 " + std::to_wstring(g_detail_app_id) +
                           L"  ·  " + status_tag;
       if (!size_w.empty()) meta += L"  ·  " + size_w;
       text_out_line(g_f_small, ix, y, iw, sy(24.0f), meta.c_str(), g_br_stm_blue_hi);
@@ -2600,9 +2601,9 @@ void draw_steam_screen() {
         const float bar_h = sy(10.0f);
         const int pct_int = (int)std::lround(dl_pct * 100.0f);
         const std::wstring ptxt =
-            is_queued ? L"Queued"
+            is_queued ? L"已排队"
                       : (dl_status_w.empty()
-                             ? L"Downloading " + std::to_wstring(pct_int) + L"%"
+                             ? L"正在下载 " + std::to_wstring(pct_int) + L"%"
                              : dl_status_w);
         text_out_line(g_f_small, ix, bar_y - sy(24.0f), iw, sy(20.0f),
                       ptxt.c_str(), g_br_stm_blue_hi);
@@ -2640,7 +2641,7 @@ void draw_steam_screen() {
           px_cur += ow + sx(10.0f);
         }
         const std::wstring wprice = utf8_to_wstring(
-            detail_data.price_str.empty() ? "Steam Store" : detail_data.price_str);
+            detail_data.price_str.empty() ? "Steam 商店" : detail_data.price_str);
         text_out_line(g_f_nav, px_cur, py_price, ix + iw - px_cur, sy(26.0f),
                       wprice.c_str(),
                       detail_data.discounted ? g_br_stm_green_txt : g_br_stm_white,
@@ -2649,16 +2650,16 @@ void draw_steam_screen() {
       }
 
       // Contextual primary action button
-      const wchar_t* act_label = L"Buy on Steam";
+      const wchar_t* act_label = L"在 Steam 购买";
       ID2D1SolidColorBrush* act_bg = g_br_stm_green_bg;
       if (is_downloading || is_queued) {
-        act_label = L"Cancel";
+        act_label = L"取消";
         act_bg = g_br_stm_danger;
       } else if (is_installed) {
-        act_label = L"Launch on Xbox";
+        act_label = L"在 Xbox 上启动";
         act_bg = g_br_stm_blue;
       } else if (is_owned) {
-        act_label = L"Download";
+        act_label = L"下载";
         act_bg = g_br_stm_blue;
       }
       const bool act_hov = ptr_in(l.det_act_x, l.det_act_y, l.det_act_w, l.det_act_h);
@@ -2682,20 +2683,20 @@ void draw_steam_screen() {
                  (back_foc || back_hov) ? g_br_stm_white : g_br_stm_border,
                  back_foc ? sc(2.2f) : sc(1.0f));
     text_out_line(g_f_small, l.det_back_x, l.det_back_y, l.det_back_w,
-                  l.det_back_h, L"Back", g_br_stm_white,
+                  l.det_back_h, L"返回", g_br_stm_white,
                   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
 
   // 5. CONTROLLER FOOTER (only drawn when controller active)
   if (g_detail_open && g_detail_buy_qr) {
-    draw_controller_footer({{L'A', L"Refresh Library"}, {L'B', L"Back"}});
+    draw_controller_footer({{L'A', L"刷新游戏库"}, {L'B', L"返回"}});
   } else if (g_detail_open) {
-    draw_controller_footer({{L'A', L"Confirm"}, {L'B', L"Close"}});
+    draw_controller_footer({{L'A', L"确认"}, {L'B', L"关闭"}});
   } else if (g_steam_section == steam_section::downloads) {
-    draw_controller_footer({{L'A', L"Cancel Download"}, {L'X', L"Refresh"}});
+    draw_controller_footer({{L'A', L"取消下载"}, {L'X', L"刷新"}});
   } else {
     draw_controller_footer(
-        {{L'A', L"Select"}, {L'X', L"Refresh"}, {L'Y', L"QR Login"}});
+        {{L'A', L"选择"}, {L'X', L"刷新"}, {L'Y', L"扫码登录"}});
   }
 }
 
@@ -2750,14 +2751,14 @@ void draw_quick_menu() {
   stroke_rrect(px,py,pw,ph,sc(14),g_br_border_hi,sc(1.2f));
 
   // Header
-  text_out_line(g_f_hero_md,px+sx(28),py+sy(13),pw*.53f,sy(51),L"Quick menu",g_br_white);
+  text_out_line(g_f_hero_md,px+sx(28),py+sy(13),pw*.53f,sy(51),L"快捷菜单",g_br_white);
   wchar_t acct_buf[160];
   if (g_steam_signed_in) {
-    swprintf(acct_buf, 160, L"%s (SteamID %llu)  ·  In-Game",
-             g_steam_persona.empty() ? L"Steam User" : g_steam_persona.c_str(),
+    swprintf(acct_buf, 160, L"%s（SteamID %llu） · 游戏中",
+             g_steam_persona.empty() ? L"Steam 用户" : g_steam_persona.c_str(),
              (unsigned long long)g_steam_id64);
   } else {
-    swprintf(acct_buf, 160, L"Xbox Dev Mode Session  ·  In-Game");
+    swprintf(acct_buf, 160, L"Xbox 开发者模式 · 游戏中");
   }
   text_out(g_f_small, px + sx(28.0f), py + sy(56.0f), pw * 0.55f, sy(22.0f),
            acct_buf, g_br_accent);
@@ -2785,12 +2786,12 @@ void draw_quick_menu() {
     if (a.achieved) ++ach_unlocked;
 
   wchar_t flab[64], alab[64], nlab[64];
-  swprintf(flab, 64, L"Friends (%d Online)", online_friends);
-  swprintf(alab, 64, L"Achievements (%d/%zu)", ach_unlocked, g_steam_achs.size());
-  swprintf(nlab, 64, L"Steam Notifications (%zu)", g_social_notifications.size());
+  swprintf(flab, 64, L"好友（%d 人在线）", online_friends);
+  swprintf(alab, 64, L"成就（%d/%zu）", ach_unlocked, g_steam_achs.size());
+  swprintf(nlab, 64, L"Steam 通知（%zu）", g_social_notifications.size());
   const wchar_t* nav_items[6] = {
-      L"▶  Resume Game", flab, alab, L"Toggle Pad-as-Mouse",
-      nlab, L"⏏  Exit to Dashboard"};
+      L"▶  继续游戏", flab, alab, L"切换手柄模拟鼠标",
+      nlab, L"⏏  退出到主页"};
 
   const float row_h=layout.row;
   for (int i = 0; i < 6; ++i) {
@@ -2814,13 +2815,13 @@ void draw_quick_menu() {
   // Right Column: Live Friends & Achievements
   draw_surface(right_x, col_y, right_w, col_h, 20.0f);
   text_out(g_f_small, right_x + sx(20.0f), col_y + sy(16.0f), right_w - sx(40.0f),
-           sy(24.0f), g_qm_selected == 4 ? L"STEAM NOTIFICATIONS" : L"STEAM FRIENDS",
+           sy(24.0f), g_qm_selected == 4 ? L"Steam 通知" : L"Steam 好友",
            g_br_accent);
   float fy = col_y + sy(48.0f);
   if (g_qm_selected == 4) {
     if (g_social_notifications.empty()) {
-      const auto* label = g_steam_signed_in ? L"No new Steam notifications."
-                                            : L"Link your Steam account on the Steam tab.";
+      const auto* label = g_steam_signed_in ? L"没有新的 Steam 通知。"
+                                            : L"请在 Steam 选项卡中关联账户。";
       text_out(g_f_small, right_x+sx(20), fy, right_w-sx(40), sy(44), label, g_br_dim);
     }
     for (size_t i=0; i<g_social_notifications.size() && i<5; ++i)
@@ -2829,8 +2830,8 @@ void draw_quick_menu() {
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
   } else if (g_steam_friends.empty()) {
     text_out(g_f_small, right_x + sx(20.0f), fy, right_w - sx(40.0f), sy(48.0f),
-             g_steam_signed_in ? L"No Steam friends currently online."
-                               : L"Sign in on the Steam tab to view your friends here.",
+             g_steam_signed_in ? L"目前没有在线的 Steam 好友。"
+                               : L"请在 Steam 选项卡中登录以查看好友。",
              g_br_dim);
     fy += sy(56.0f);
   } else {
@@ -2838,11 +2839,11 @@ void draw_quick_menu() {
       const auto& fr = g_steam_friends[i];
       wchar_t fb[160];
       if (!fr.game_name.empty())
-        swprintf(fb, 160, L"●  %s — Playing %s", fr.persona.c_str(), fr.game_name.c_str());
+        swprintf(fb, 160, L"●  %s — 正在玩 %s", fr.persona.c_str(), fr.game_name.c_str());
       else if (fr.state > 0)
-        swprintf(fb, 160, L"●  %s — Online", fr.persona.c_str());
+        swprintf(fb, 160, L"●  %s — 在线", fr.persona.c_str());
       else
-        swprintf(fb, 160, L"○  %s — Offline", fr.persona.c_str());
+        swprintf(fb, 160, L"○  %s — 离线", fr.persona.c_str());
       text_out(g_f_small, right_x + sx(20.0f), fy, right_w - sx(40.0f), sy(28.0f),
                fb, (!fr.game_name.empty() || fr.state > 0) ? g_br_white : g_br_dim);
       fy += sy(32.0f);
@@ -2856,16 +2857,16 @@ void draw_quick_menu() {
   // These are the local bridge's achievements: stored on this console
   // only, never uploaded to the Steam account. Say so on the header.
   if (g_steam_achs.empty())
-    swprintf(ah, 96, L"ACHIEVEMENTS — THIS CONSOLE ONLY (NONE YET)");
+    swprintf(ah, 96, L"本机成就（暂无）");
   else
-    swprintf(ah, 96, L"ACHIEVEMENTS — THIS CONSOLE ONLY (%d / %zu)",
+    swprintf(ah, 96, L"本机成就（%d / %zu）",
              ach_unlocked, g_steam_achs.size());
   text_out(g_f_small, right_x + sx(20.0f), ay, right_w - sx(40.0f), sy(24.0f),
            ah, g_br_accent);
   for (size_t i = 0; i < g_steam_achs.size() && i < 2; ++i) {
     const auto& a = g_steam_achs[i];
     wchar_t ab[160];
-    swprintf(ab, 160, a.achieved ? L"★  %s (Unlocked)" : L"☆  %s (Locked)",
+    swprintf(ab, 160, a.achieved ? L"★  %s（已解锁）" : L"☆  %s（未解锁）",
              a.name.c_str());
     text_out(g_f_small, right_x + sx(20.0f), ay + sy(32.0f) + i * sy(28.0f),
              right_w - sx(40.0f), sy(26.0f), ab,
@@ -2876,8 +2877,8 @@ void draw_quick_menu() {
   text_out(g_f_small, px + sx(28.0f), py + ph - sy(44.0f), pw - sx(56.0f),
            sy(28.0f),
            g_controller_active
-               ? L"D-Pad: Navigate   ·   (A) Select   ·   (B) Resume   ·   Back+Start: Exit Game"
-               : L"Up/Down: Navigate   ·   Enter: Select   ·   Esc: Resume Game",
+               ? L"方向键 导航   ·   A 选择   ·   B 继续   ·   View+Menu 退出游戏"
+               : L"上下键 导航   ·   Enter 选择   ·   Esc 继续游戏",
            g_br_dim);
 }
 
@@ -2920,7 +2921,7 @@ void draw_telemetry_modal() {
   const float text_w = l.pw - 2.0f * pad_x;
 
   text_out(g_f_h2, text_x, l.py + sy(24.0f), text_w, sy(34.0f),
-           L"Welcome to Tiramisu", g_br_white);
+           L"欢迎使用 Tiramisu", g_br_white);
   g_ctx->DrawLine({text_x, l.py + sy(66.0f)},
                   {l.px + l.pw - pad_x, l.py + sy(66.0f)},
                   g_br_border, sc(1.0f));
@@ -2931,33 +2932,33 @@ void draw_telemetry_modal() {
     bool is_bullets;
   };
   static constexpr const wchar_t* k_intro =
-      L"Tiramisu is pre-alpha. It runs real PC games on your Xbox by translating "
-      L"Windows as they run \u2014 and it can only learn to run more games by "
-      L"seeing exactly where they break.";
+      L"Tiramisu 仍处于早期开发阶段。它在 Xbox 上实时转换 Windows 调用，"
+      L"让你可以运行 PC 游戏。为了支持更多游戏，"
+      L"我们需要知道游戏在哪一步出了问题。";
   static constexpr modal_section k_sections[] = {
-      {L"WHY THIS IS NEEDED",
-       L"Every game uses Windows differently, and we can't test them all. When a "
-       L"game crashes or won't start on your console, that failure points straight "
-       L"at the piece Tiramisu is missing. Your reports are how those pieces get "
-       L"found \u2014 and fixed for everyone.",
+      {L"为什么需要报告",
+       L"每款游戏使用 Windows 的方式各不相同，"
+       L"我们无法逐一测试。当游戏崩溃或无法启动时，"
+       L"故障信息能帮助我们找出缺失的功能，"
+       L"并为所有玩家修复问题。",
        false},
-      {L"WHAT'S SENT \u2014 ONLY IF YOU OPT IN",
-       L"  \u2022  The game name, and how far its launch got\n"
-       L"  \u2022  The crash code, where it crashed, and a short backtrace\n"
-       L"  \u2022  Windows, graphics, and audio functions the game needed that Tiramisu doesn't have yet\n"
-       L"  \u2022  Imports and libraries that failed to load, and graphics errors\n"
-       L"  \u2022  Your console model (Series X / S, One X / S, One), OS build, and the Tiramisu settings in use\n"
-       L"  \u2022  How long the game ran, and memory use at the time",
+      {L"仅在你同意后发送的内容",
+       L"  •  游戏名称和启动进度\n"
+       L"  •  崩溃代码、崩溃位置和简短的调用栈\n"
+       L"  •  游戏所需但 Tiramisu 尚未支持的 Windows、图形及音频功能\n"
+       L"  •  加载失败的导入项和库，以及图形错误\n"
+       L"  •  主机型号（Series X / S、One X / S、One）、系统版本和当前设置\n"
+       L"  •  游戏运行时长和当时的内存用量",
        true},
-      {L"WHAT'S NEVER SENT",
-       L"  \u2022  No gamertag, account, or console serial \u2014 nothing that identifies you\n"
-       L"  \u2022  No game files, saves, screenshots, or full logs\n"
-       L"  \u2022  Every report carries a random ID the app made up \u2014 it is not tied to you or your console",
+      {L"绝不会发送的内容",
+       L"  •  不包含玩家代号、账户、主机序列号等身份信息\n"
+       L"  •  不包含游戏文件、存档、截图或完整日志\n"
+       L"  •  每份报告使用应用生成的随机编号，与个人或主机无关",
        true},
-      {L"YOU'RE IN CONTROL",
-       L"Choose now and this screen never appears again. You can turn reporting on "
-       L"or off at any time in Settings \u2014 on this console or in the web dashboard. "
-       L"Turning it off also deletes any reports still waiting to be sent.",
+      {L"由你决定",
+       L"做出选择后，此页面将不再出现。"
+       L"你可随时在主机或网页管理面板的设置中开启或关闭报告。"
+       L"关闭后还会删除尚未发送的报告。",
        false},
   };
 
@@ -3033,13 +3034,13 @@ void draw_telemetry_modal() {
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
   };
-  draw_btn(l.opt_in_x, L"Opt in", 0);
-  draw_btn(l.opt_out_x, L"No thanks", 1);
+  draw_btn(l.opt_in_x, L"同意发送", 0);
+  draw_btn(l.opt_out_x, L"不用了", 1);
 
   text_out(g_f_small, text_x, l.py + l.ph - sy(34.0f), text_w, sy(24.0f),
            g_controller_active
-               ? L"D-Pad Left/Right: Choose   \u00b7   (A) Confirm"
-               : L"Left/Right: Choose   \u00b7   Enter: Confirm",
+               ? L"方向键左右 选择   ·   A 确认"
+               : L"左右键 选择   ·   Enter 确认",
            g_br_dim, DWRITE_TEXT_ALIGNMENT_CENTER,
            DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
@@ -3092,7 +3093,7 @@ void draw_update_modal() {
   const float text_x = l.px + pad_x;
   const float text_w = l.pw - 2.0f * pad_x;
 
-  std::wstring title = L"A new version of Tiramisu is out";
+  std::wstring title = L"Tiramisu 有新版本";
   if (!g_update_info.name.empty()) {
     title = utf8_to_wstring(g_update_info.name);
   } else if (!g_update_info.tag.empty()) {
@@ -3101,7 +3102,7 @@ void draw_update_modal() {
   text_out(g_f_h2, text_x, l.py + sy(24.0f), text_w, sy(34.0f), title.c_str(),
            g_br_white);
   if (!g_update_info.name.empty() && !g_update_info.tag.empty()) {
-    const std::wstring sub = L"Version " + utf8_to_wstring(g_update_info.tag);
+    const std::wstring sub = L"版本 " + utf8_to_wstring(g_update_info.tag);
     text_out(g_f_small, text_x, l.py + sy(62.0f), text_w, sy(22.0f),
              sub.c_str(), g_br_accent);
   }
@@ -3127,13 +3128,13 @@ void draw_update_modal() {
     draw_qr_for_text(qr_target, l.qr_x, l.qr_y, l.qr_size);
     text_out(g_f_body, l.qr_x, l.qr_y + l.qr_size + sy(10.0f), l.qr_size,
              sy(26.0f),
-             dl_ready ? L"Install from your phone" : L"Get the update",
+             dl_ready ? L"通过手机安装" : L"获取更新",
              g_br_accent, DWRITE_TEXT_ALIGNMENT_CENTER,
              DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     text_out(g_f_small, l.qr_x, l.qr_y + l.qr_size + sy(38.0f), l.qr_size,
              sy(22.0f),
-             dl_ready ? L"Scan to download the update file"
-                      : L"Scan to open the release page",
+             dl_ready ? L"扫码下载更新文件"
+                      : L"扫码打开发布页",
              g_br_dim, DWRITE_TEXT_ALIGNMENT_CENTER,
              DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
@@ -3142,28 +3143,28 @@ void draw_update_modal() {
   if (dstate == update_download_state::downloading) {
     const int pct = dst.total > 0 ? (int)(100 * dst.done / dst.total) : 0;
     wchar_t sbuf[96];
-    swprintf(sbuf, 96, L"Downloading the update on this console... %d%%",
+    swprintf(sbuf, 96, L"正在下载更新到本机… %d%%",
              pct);
     text_out(g_f_small, text_x, l.btn_y - sy(32.0f), text_w, sy(22.0f),
              sbuf, g_br_accent, DWRITE_TEXT_ALIGNMENT_CENTER,
              DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   } else if (dl_ready) {
     text_out(g_f_small, text_x, l.btn_y - sy(32.0f), text_w, sy(22.0f),
-             L"Update downloaded to this console. Scan the code to "
-             L"install it.",
+             L"更新已下载到本机。请扫码"
+             L"安装。",
              g_br_accent, DWRITE_TEXT_ALIGNMENT_CENTER,
              DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   } else if (dstate == update_download_state::error) {
     text_out(g_f_small, text_x, l.btn_y - sy(32.0f), text_w, sy(22.0f),
-             L"Download failed. Check the connection and try again.",
+             L"下载失败，请检查网络后重试。",
              g_br_dim, DWRITE_TEXT_ALIGNMENT_CENTER,
              DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
 
-  const wchar_t* dl_label = L"Download on this console";
+  const wchar_t* dl_label = L"下载到本机";
   if (dstate == update_download_state::downloading)
-    dl_label = L"Downloading...";
-  if (dl_ready) dl_label = L"Done";
+    dl_label = L"正在下载…";
+  if (dl_ready) dl_label = L"完成";
   auto draw_btn = [&](float bx, float bw, const wchar_t* label, int idx) {
     const bool hov = ptr_in(bx, l.btn_y, bw, l.btn_h);
     const bool sel = (g_update_modal_sel == idx) || hov;
@@ -3183,14 +3184,14 @@ void draw_update_modal() {
     }
   };
   draw_btn(l.dl_x, l.dl_w, dl_label, 0);
-  draw_btn(l.btn_x, l.btn_w, L"Later", 1);
+  draw_btn(l.btn_x, l.btn_w, L"稍后", 1);
 
   text_out(g_f_small, text_x, l.py + l.ph - sy(34.0f), text_w, sy(24.0f),
            g_controller_active
-               ? L"Left/Right: Choose   \u00b7   (A) Confirm   \u00b7   "
-                 L"(B) Back"
-               : L"Left/Right: Choose   \u00b7   Enter: Confirm   \u00b7   "
-                 L"Esc: Later",
+               ? L"左右键 选择   ·   A 确认   ·   "
+                 L"B 返回"
+               : L"左右键 选择   ·   Enter 确认   ·   "
+                 L"Esc 稍后",
            g_br_dim, DWRITE_TEXT_ALIGNMENT_CENTER,
            DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
@@ -3315,10 +3316,10 @@ void draw_launch_failure_card() {
   f.streak_count = g_launch_card.streak_count;
 
   const std::wstring game = utf8_to_wstring(f.game);
-  const std::wstring what = utf8_to_wstring(launch_failure_explanation(f));
-  const std::wstring advice = utf8_to_wstring(launch_failure_advice(f));
-  const std::wstring code_line = utf8_to_wstring(launch_failure_code_line(f));
-  const std::wstring support = utf8_to_wstring(g_launch_card.support_why);
+  const std::wstring what = utf8_to_wstring(launch_message_zh(launch_failure_explanation(f)));
+  const std::wstring advice = utf8_to_wstring(launch_message_zh(launch_failure_advice(f)));
+  const std::wstring code_line = utf8_to_wstring(launch_message_zh(launch_failure_code_line(f)));
+  const std::wstring support = utf8_to_wstring(launch_message_zh(g_launch_card.support_why));
 
   // Subtle backdrop scrim so the Launch Failed card clearly reads as the active modal.
   if (g_br_modal_dim) {
@@ -3335,9 +3336,9 @@ void draw_launch_failure_card() {
   const float tx = l.x + sx(30.0f);
   const float tw = l.w - sx(30.0f) - sx(62.0f);
   text_out_line(g_f_small, tx, l.y + sy(14.0f), tw, sy(20.0f),
-                L"LAUNCH FAILED", g_br_danger ? g_br_danger : g_br_sub);
+                L"启动失败", g_br_danger ? g_br_danger : g_br_sub);
   text_out_line(g_f_h2, tx, l.y + sy(34.0f), tw, sy(34.0f),
-                game.empty() ? L"This game" : game.c_str(), g_br_white,
+                game.empty() ? L"此游戏" : game.c_str(), g_br_white,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
   text_out_line(g_f_body, tx, l.y + sy(74.0f), tw, sy(28.0f), what.c_str(), g_br_white,
@@ -3353,14 +3354,14 @@ void draw_launch_failure_card() {
 
   const launch_failure_btn foc = g_launch_failure_nav.focused();
   draw_modal_action_button(l.dismiss_x, l.dismiss_y, l.dismiss_w, l.dismiss_h,
-                           L"Dismiss", foc == launch_failure_btn::dismiss,
+                           L"关闭", foc == launch_failure_btn::dismiss,
                            ptr_in(l.dismiss_x, l.dismiss_y, l.dismiss_w, l.dismiss_h));
   draw_modal_action_button(l.retry_x, l.retry_y, l.retry_w, l.retry_h,
-                           g_launch_card.safe_mode_offered ? L"Safe retry" : L"Retry",
+                           g_launch_card.safe_mode_offered ? L"安全模式重试" : L"重试",
                            foc == launch_failure_btn::retry,
                            ptr_in(l.retry_x, l.retry_y, l.retry_w, l.retry_h));
   draw_modal_action_button(l.log_x, l.log_y, l.log_w, l.log_h,
-                           L"View log", foc == launch_failure_btn::view_log,
+                           L"查看日志", foc == launch_failure_btn::view_log,
                            ptr_in(l.log_x, l.log_y, l.log_w, l.log_h));
 
   const bool close_hov = ptr_in(l.close_x, l.close_y, l.close_s, l.close_s);
@@ -3370,10 +3371,10 @@ void draw_launch_failure_card() {
            close_hov ? g_br_white : g_br_sub,
            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
-  draw_controller_footer({{L'<', L"Select Action"},
-                          {L'A', L"Confirm"},
-                          {L'X', L"View Log"},
-                          {L'B', L"Dismiss"}});
+  draw_controller_footer({{L'<', L"选择操作"},
+                          {L'A', L"确认"},
+                          {L'X', L"查看日志"},
+                          {L'B', L"关闭"}});
 }
 
 // ============================================================================
@@ -3511,7 +3512,7 @@ void draw_launch_loader() {
   const float text_w = l.content_w;
 
   text_out_line(g_f_small, text_x + sy(30.0f), l.eyebrow_y, text_w, sy(20.0f),
-                failed ? L"LAUNCH FAILED" : L"NOW LAUNCHING",
+                failed ? L"启动失败" : L"正在启动",
                 failed && danger ? danger.get() : accent_br ? accent_br.get() : g_br_accent);
   if (accent_br && !failed)
     fill_rrect(text_x, l.eyebrow_y + sy(9.0f), sy(22.0f), std::max(sc(2.0f), sy(2.0f)),
@@ -3525,9 +3526,12 @@ void draw_launch_loader() {
                 true);
 
   // The real stage, in plain words, with a live status dot.
-  const char* stage_line = failed ? launch_stage_stopped_line(snapshot.stage)
-                                  : launch_stage_line(snapshot.stage);
-  const std::wstring stage_text = utf8_to_wstring(stage_line);
+  static constexpr const wchar_t* stages[] = {
+      L"读取游戏文件", L"构建游戏引擎", L"适配 Xbox 上的 Windows 调用", L"启动游戏", L"等待首帧"};
+  static_assert(std::size(stages) == static_cast<size_t>(launch_stage::count));
+  const auto index = static_cast<size_t>(snapshot.stage);
+  const std::wstring stage_text = std::wstring(failed ? L"停止于：" : L"正在") +
+      stages[index < std::size(stages) ? index : 0] + (failed ? L"" : L"…");
   const float pulse = failed ? 1.0f : 0.55f + 0.45f * std::sin(g_anim_time * 5.2f);
   winrt::com_ptr<ID2D1SolidColorBrush> dot;
   if (failed && danger) {
@@ -3547,10 +3551,10 @@ void draw_launch_loader() {
                 DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   wchar_t counter[40];
   if (failed) {
-    swprintf(counter, 40, L"STOPPED AT STAGE %d OF %d",
+    swprintf(counter, 40, L"已停止，第 %d 步，共 %d 步",
              static_cast<int>(snapshot.stage) + 1, static_cast<int>(launch_stage::count));
   } else {
-    swprintf(counter, 40, L"STAGE %d OF %d", static_cast<int>(snapshot.stage) + 1,
+    swprintf(counter, 40, L"第 %d 步，共 %d 步", static_cast<int>(snapshot.stage) + 1,
              static_cast<int>(launch_stage::count));
   }
   text_out_line(g_f_small, text_x, l.stage_y, text_w, l.stage_h, counter,
@@ -3624,9 +3628,9 @@ void draw_launch_loader() {
     f.safe_mode_offered = g_launch_card.safe_mode_offered;
     f.safe_mode_used = g_launch_card.safe_mode_used;
     f.streak_count = g_launch_card.streak_count;
-    const std::wstring what = utf8_to_wstring(launch_failure_explanation(f));
-    const std::wstring advice = utf8_to_wstring(launch_failure_advice(f));
-    const std::wstring code_line = utf8_to_wstring(launch_failure_code_line(f));
+    const std::wstring what = utf8_to_wstring(launch_message_zh(launch_failure_explanation(f)));
+    const std::wstring advice = utf8_to_wstring(launch_message_zh(launch_failure_advice(f)));
+    const std::wstring code_line = utf8_to_wstring(launch_message_zh(launch_failure_code_line(f)));
     text_out_line(g_f_body, text_x, l.detail_y, text_w, sy(26.0f), what.c_str(),
                   g_br_white);
     text_out_line(g_f_small, text_x, l.detail_y + sy(24.0f), text_w, sy(22.0f),
@@ -3636,26 +3640,26 @@ void draw_launch_loader() {
 
     const launch_failure_btn foc = g_launch_failure_nav.focused();
     draw_modal_action_button(l.dismiss_x, l.button_y, l.dismiss_w, l.button_h,
-                             L"Dismiss", foc == launch_failure_btn::dismiss,
+                             L"关闭", foc == launch_failure_btn::dismiss,
                              ptr_in(l.dismiss_x, l.button_y, l.dismiss_w, l.button_h));
     draw_modal_action_button(l.retry_x, l.button_y, l.retry_w, l.button_h,
-                             g_launch_card.safe_mode_offered ? L"Safe retry" : L"Retry",
+                             g_launch_card.safe_mode_offered ? L"安全模式重试" : L"重试",
                              foc == launch_failure_btn::retry,
                              ptr_in(l.retry_x, l.button_y, l.retry_w, l.button_h));
     draw_modal_action_button(l.log_x, l.button_y, l.log_w, l.button_h,
-                             L"View log", foc == launch_failure_btn::view_log,
+                             L"查看日志", foc == launch_failure_btn::view_log,
                              ptr_in(l.log_x, l.button_y, l.log_w, l.button_h));
     fill_rrect(l.close_x, l.close_y, l.close_s, l.close_s, l.close_s * 0.5f, g_br_pill_bg);
     text_out(g_f_small, l.close_x, l.close_y, l.close_s, l.close_s, L"×", g_br_sub,
              DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
-    draw_controller_footer({{L'<', L"Select Action"},
-                            {L'A', L"Confirm"},
-                            {L'X', L"View Log"},
-                            {L'B', L"Dismiss"}});
+    draw_controller_footer({{L'<', L"选择操作"},
+                            {L'A', L"确认"},
+                            {L'X', L"查看日志"},
+                            {L'B', L"关闭"}});
   } else {
     text_out_line(g_f_small, text_x, l.detail_y, text_w, sy(22.0f),
-                  L"The game takes the screen as soon as it draws its first frame.",
+                  L"游戏绘制首帧后会自动切换到游戏画面。",
                   g_br_dim);
   }
 
@@ -3698,7 +3702,7 @@ void draw_crash_log() {
   text_out_line(g_f_h2, l.body_x, l.y + sy(20.0f), l.w - sx(140.0f), sy(36.0f),
                 g_crash_log.title.c_str(), g_br_white);
   text_out_line(g_f_small, l.body_x, l.y + sy(52.0f), l.w - sx(140.0f), sy(20.0f),
-                L"B or Esc closes · scroll for more", g_br_dim);
+                L"B 或 Esc 关闭 · 滚动查看更多", g_br_dim);
   const int total = static_cast<int>(g_crash_log.lines.size());
   const int first = std::clamp(g_crash_log.scroll, 0, std::max(0, total - l.rows));
   for (int i = 0; i < l.rows && first + i < total; ++i) {
@@ -3707,7 +3711,7 @@ void draw_crash_log() {
   }
   if (total == 0)
     text_out_line(g_f_body, l.body_x, l.body_y, l.body_w, sy(28.0f),
-                  L"This crash report is empty.", g_br_dim);
+                  L"崩溃报告为空。", g_br_dim);
   fill_rrect(l.close_x, l.close_y, l.close_s, l.close_s, l.close_s * 0.5f,
              g_br_pill_bg);
   text_out(g_f_small, l.close_x, l.close_y, l.close_s, l.close_s, L"×", g_br_white,
@@ -4459,7 +4463,7 @@ void ui_set_tools(const std::vector<ui_tool_item>& tools, int selected,
 }
 
 void ui_set_tools_title(std::wstring title) {
-  g_tools_title = title.empty() ? L"Console Tools" : std::move(title);
+  g_tools_title = title.empty() ? L"主机工具" : std::move(title);
 }
 
 bool ui_tool_expanded() { return tool_expanded; }
@@ -4571,15 +4575,15 @@ void ui_feedback_move(int horizontal, int vertical) {
 void ui_feedback_review() {
   if (!ui_feedback_typing()) return;
   if (!feedback_can_review()) {
-    g_feedback.notice = L"Write a message first.";
+    g_feedback.notice = L"请先填写反馈内容。";
     return;
   }
   g_feedback.page = feedback_page::review;
   g_feedback.focus = g_feedback.game.empty() ? 0 : 1;
   g_feedback.notice.clear();
   const auto model = telemetry_console_family(detect_console_generation());
-  g_feedback.metadata = L"Included · Build " + utf8_to_wstring(telemetry_app_version()) +
-                        L" · Console " + utf8_to_wstring(model);
+  g_feedback.metadata = L"已包含 · 版本 " + utf8_to_wstring(telemetry_app_version()) +
+                        L" · 主机 " + utf8_to_wstring(model);
 }
 
 void ui_feedback_back() {
@@ -4641,7 +4645,7 @@ void ui_feedback_activate() {
           if (trt_settings_crash_report()) input.launch_id = g_feedback.launch_id;
         }
         g_feedback.sending = telemetry_send_feedback_async(input, g_feedback.submission_id);
-        g_feedback.notice = g_feedback.sending ? L"Sending feedback…" : L"Another submission is in progress.";
+        g_feedback.notice = g_feedback.sending ? L"正在发送反馈…" : L"已有一份反馈正在提交。";
       }
       break;
     case feedback_page::games:
@@ -4664,11 +4668,11 @@ void ui_feedback_poll() {
   g_feedback.sending = false;
   if (status == feedback_status::sent) {
     g_feedback = {};
-    ui_toast(L"Feedback sent. Thank you.", 3.0f);
+    ui_toast(L"反馈已发送，感谢你的帮助。", 3.0f);
   } else if (status == feedback_status::rejected) {
-    g_feedback.notice = L"The report was rejected. Edit the message and try again.";
+    g_feedback.notice = L"未接受此报告，请修改后重试。";
   } else {
-    g_feedback.notice = L"Couldn’t confirm delivery. Your draft is ready to retry.";
+    g_feedback.notice = L"无法确认是否送达，已保留草稿以便重试。";
   }
 }
 
@@ -4754,13 +4758,18 @@ int32_t ui_init(unsigned width, unsigned height, void* d2d_factory_v,
   winrt::com_ptr<IDWriteFontCollection> fonts;
   UINT32 family_id = 0;
   BOOL found = FALSE;
-  if (SUCCEEDED(g_dw->GetSystemFontCollection(fonts.put())) &&
-      SUCCEEDED(fonts->FindFamilyName(L"Segoe UI Variable", &family_id, &found)) && found)
-    family = L"Segoe UI Variable";
+  if (SUCCEEDED(g_dw->GetSystemFontCollection(fonts.put()))) {
+    for (const auto* name : {L"Microsoft YaHei UI", L"Microsoft YaHei", L"DengXian", L"Segoe UI Variable"}) {
+      if (SUCCEEDED(fonts->FindFamilyName(name, &family_id, &found)) && found) {
+        family = name;
+        break;
+      }
+    }
+  }
   auto create_font = [&](DWRITE_FONT_WEIGHT weight, float size, IDWriteTextFormat** format) {
     if (SUCCEEDED(hr))
       hr = g_dw->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                                  DWRITE_FONT_STRETCH_NORMAL, size, L"en-US", format);
+                                  DWRITE_FONT_STRETCH_NORMAL, size, L"zh-CN", format);
   };
   const float fscale = std::min(g_w / 1440.0f, g_h / 810.0f);
   create_font(DWRITE_FONT_WEIGHT_BOLD, 58.0f * fscale, &g_f_hero);
@@ -4773,7 +4782,7 @@ int32_t ui_init(unsigned width, unsigned height, void* d2d_factory_v,
   create_font(DWRITE_FONT_WEIGHT_NORMAL, 15.0f * fscale, &g_f_small);
   g_dw->CreateTextFormat(L"Consolas", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                         13.5f * fscale, L"en-US", &g_f_mono);
+                         13.5f * fscale, L"zh-CN", &g_f_mono);
   create_font(DWRITE_FONT_WEIGHT_BOLD, 13.0f * fscale, &g_f_btn);
 
   if (FAILED(hr)) {
@@ -5524,7 +5533,7 @@ static void draw_overlay() {
 
   // Header: game name (left), guest FPS (right), session clock (subline).
   const std::wstring gname =
-      g_island_running_game.empty() ? std::wstring(L"Game") : g_island_running_game;
+      g_island_running_game.empty() ? std::wstring(L"游戏") : g_island_running_game;
   text_out(g_f_h2, L.px + sx(28.0f), L.py + sy(18.0f), L.pw * 0.62f, sy(36.0f),
            gname.c_str(), g_br_white);
   const float fps = g_overlay_fps > 0.5f
@@ -5537,7 +5546,7 @@ static void draw_overlay() {
   const ULONGLONG secs =
       g_session_start_ms ? (now - g_session_start_ms) / 1000 : 0;
   wchar_t sub[96];
-  swprintf(sub, 96, L"TIRAMISU OVERLAY  -  Session %llu:%02llu", secs / 60,
+  swprintf(sub, 96, L"TIRAMISU 快捷菜单  ·  本次游戏 %llu:%02llu", secs / 60,
            secs % 60);
   text_out(g_f_small, L.px + sx(28.0f), L.py + sy(56.0f), L.pw - sx(56.0f),
            sy(22.0f), sub, g_br_accent);
@@ -5598,7 +5607,7 @@ static void draw_overlay() {
 
   if (g_overlay.page == overlay_page::root) {
     static const wchar_t* k_labels[overlay_state::k_root_items] = {
-        L"Resume", L"Switch Game", L"Steam", L"TFX", L"Tiramisu Home"};
+        L"继续", L"切换游戏", L"Steam", L"TFX", L"Tiramisu 主页"};
     for (int i = 0; i < overlay_state::k_root_items; ++i)
       draw_row(i, k_labels[i], g_overlay.root_sel == i,
                i == 1 || i == 2 || i == 3);
@@ -5606,15 +5615,15 @@ static void draw_overlay() {
     // Every value is read live on every draw: the present path re-reads the
     // settings per present, so a row can never show a stale value after the
     // F6/F7 hotkeys or the web dashboard changed the same knob.
-    static const wchar_t* k_modes[4] = {L"Auto", L"FSR1", L"Integer", L"RCAS"};
-    static const wchar_t* k_frame_gens[3] = {L"Off", L"Auto", L"On"};
+    static const wchar_t* k_modes[4] = {L"自动", L"FSR1", L"整数", L"RCAS"};
+    static const wchar_t* k_frame_gens[3] = {L"关闭", L"自动", L"开启"};
     const int mode = std::clamp(trt_settings_tfx_mode_int(), 0, 3);
     const int frame_gen = std::clamp(trt_settings_tfx_frame_gen_int(), 0, 2);
     const int w = trt_settings_tfx_internal_width_int();
     const int h = trt_settings_tfx_internal_height_int();
     wchar_t res[32];
     if (w <= 0 || h <= 0) {
-      wcscpy(res, L"Native");  // 0x0 = the guest's own backbuffer size
+      wcscpy(res, L"原生");  // 0x0 = the guest's own backbuffer size
     } else if (w == 1280 && h == 720) {
       wcscpy(res, L"720p");
     } else if (w == 960 && h == 540) {
@@ -5627,22 +5636,22 @@ static void draw_overlay() {
     wchar_t sharp[16];
     swprintf(sharp, 16, L"%d",
              std::clamp(trt_settings_tfx_sharpness_int(), 0, 100));
-    draw_value_row(k_tfx_row_upscale, L"Upscale",
-                   trt_settings_tfx_upscale_int() ? L"On" : L"Off",
+    draw_value_row(k_tfx_row_upscale, L"放大",
+                   trt_settings_tfx_upscale_int() ? L"开启" : L"关闭",
                    g_overlay.tfx_sel == k_tfx_row_upscale);
-    draw_value_row(k_tfx_row_frame_gen, L"Frame Gen", k_frame_gens[frame_gen],
+    draw_value_row(k_tfx_row_frame_gen, L"帧生成", k_frame_gens[frame_gen],
                    g_overlay.tfx_sel == k_tfx_row_frame_gen);
-    draw_value_row(k_tfx_row_mode, L"Mode", k_modes[mode],
+    draw_value_row(k_tfx_row_mode, L"模式", k_modes[mode],
                    g_overlay.tfx_sel == k_tfx_row_mode);
-    draw_value_row(k_tfx_row_internal_res, L"Internal Res", res,
+    draw_value_row(k_tfx_row_internal_res, L"内部分辨率", res,
                    g_overlay.tfx_sel == k_tfx_row_internal_res);
-    draw_value_row(k_tfx_row_sharpness, L"Sharpness", sharp,
+    draw_value_row(k_tfx_row_sharpness, L"锐化强度", sharp,
                    g_overlay.tfx_sel == k_tfx_row_sharpness);
   } else if (g_overlay.page == overlay_page::switch_game) {
     const int n = (int)g_games.size();
     if (n == 0) {
       text_out(g_f_body, L.row_x + sx(20.0f), L.row_y0, L.row_w - sx(40.0f),
-               sy(30.0f), L"No games on the shelf", g_br_sub);
+               sy(30.0f), L"暂无游戏", g_br_sub);
     }
     for (int j = 0; j < L.vis_rows && L.first_row + j < n; ++j) {
       const int gi = L.first_row + j;
@@ -5655,17 +5664,17 @@ static void draw_overlay() {
     const float tw = L.row_w - sx(40.0f);
     if (g_steam_signed_in) {
       wchar_t who[160];
-      swprintf(who, 160, L"Signed in as %s",
-               g_steam_persona.empty() ? L"Steam user" : g_steam_persona.c_str());
+      swprintf(who, 160, L"已登录为 %s",
+               g_steam_persona.empty() ? L"Steam 用户" : g_steam_persona.c_str());
       text_out(g_f_body, tx, y, tw, sy(30.0f), who, g_br_white);
       y += sy(38.0f);
       wchar_t lib[96];
-      swprintf(lib, 96, L"Library - %d games", (int)g_steam_library.size());
+      swprintf(lib, 96, L"游戏库 · %d 款游戏", (int)g_steam_library.size());
       text_out(g_f_small, tx, y, tw, sy(24.0f), lib, g_br_sub);
       y += sy(44.0f);
       const auto dls = get_active_steam_downloads();
       if (dls.empty()) {
-        text_out(g_f_small, tx, y, tw, sy(24.0f), L"No active downloads",
+        text_out(g_f_small, tx, y, tw, sy(24.0f), L"当前没有下载任务",
                  g_br_dim);
       } else {
         int shown = 0;
@@ -5682,20 +5691,20 @@ static void draw_overlay() {
         }
       }
     } else {
-      text_out(g_f_body, tx, y, tw, sy(30.0f), L"Not signed in", g_br_white);
+      text_out(g_f_body, tx, y, tw, sy(30.0f), L"未登录", g_br_white);
       y += sy(38.0f);
       text_out(g_f_small, tx, y, tw, sy(48.0f),
-               L"Sign in from the Steam tab to see your account, library and "
-               L"downloads here.",
+               L"请在 Steam 选项卡中登录，"
+               L"即可在此查看账户、游戏库和下载进度。",
                g_br_dim);
     }
   }
 
   const wchar_t* footer =
       g_overlay.page == overlay_page::tfx
-          ? L"Left / Right: adjust value  -  F9 or View+Menu to close  -  "
-            L"B / Esc: Back"
-          : L"F9 or View+Menu to close  -  B / Esc: Back";
+          ? L"左右键 调整  ·  F9 或 View+Menu 关闭  ·  "
+            L"B / Esc 返回"
+          : L"F9 或 View+Menu 关闭  ·  B / Esc 返回";
   text_out(g_f_small, L.px, L.py + L.ph - sy(38.0f), L.pw, sy(22.0f), footer,
            g_br_dim, DWRITE_TEXT_ALIGNMENT_CENTER);
   g_ctx->SetTransform(D2D1::Matrix3x2F::Identity());

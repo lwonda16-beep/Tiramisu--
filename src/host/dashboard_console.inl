@@ -27,8 +27,8 @@ void draw_console_guide() {
   fill_rrect(-sx(30),-sy(30),sx(518),g_h+sy(60),0,g_br_ink);
   fill_rrect(-sx(30),-sy(30),sx(518),g_h+sy(60),0,g_br_glass);
   draw_section_icon(7,sx(49),sy(55),g_br_accent,28);
-  text_out_line(g_f_h2,sx(94),sy(44),sx(320),sy(48),L"Quick menu",g_br_white);
-  const wchar_t* shortcuts[] = {L"Friends",L"Downloads",L"Audio",L"Performance",L"Appearance",L"Power"};
+  text_out_line(g_f_h2,sx(94),sy(44),sx(320),sy(48),L"快捷菜单",g_br_white);
+  const wchar_t* shortcuts[] = {L"好友",L"下载",L"音频",L"性能",L"外观",L"电源"};
   const int icons[] = {0,13,3,10,2,4};
   for (int i=0;i<s.count();++i) {
     auto b = console_button(i);
@@ -55,7 +55,7 @@ void draw_console_guide() {
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
   }
   text_out_line(g_f_small,sx(56),sy(740),sx(370),sy(36),
-                g_controller_active ? L"Menu closes  ·  B goes back" : L"F2 closes  ·  Esc goes back",g_br_sub);
+                g_controller_active ? L"Menu 关闭  ·  B 返回" : L"F2 关闭  ·  Esc 返回",g_br_sub);
   if (s.recent_count) {
     const float y = console_button(s.recent_count).y-sy(20);
     fill_rrect(sx(52),y,sx(382),sy(1),0,g_br_border_hi);
@@ -86,23 +86,23 @@ void draw_library_drawer() {
   fill_rrect(sx(894),0,sx(546),g_h,0,g_br_ink);
   fill_rrect(sx(894),0,sx(546),g_h,0,g_br_glass);
   const float left=sx(932), width=sx(464);
-  text_out_line(g_f_stat,left,sy(56),width,sy(66),manage ? L"Manage" : L"Add games",g_br_white);
+  text_out_line(g_f_stat,left,sy(56),width,sy(66),manage ? L"管理" : L"添加游戏",g_br_white);
   if (game) {
     auto* art=get_cover_bitmap(game->key_utf8);
     if (art) draw_clipped_cover(art,left,sy(144),sx(196),sy(92),sc(7),1,false,false,true);
     const float inset=art ? sx(216) : 0;
     text_out(g_f_h2,left+inset,sy(144),width-inset,sy(70),game->name.c_str(),g_br_white);
     text_out_line(g_f_small,left+inset,sy(213),width-inset,sy(32),
-        game->is_external ? L"USB drive" : L"Internal storage",g_br_sub);
+        game->is_external ? L"USB 存储设备" : L"内部存储",g_br_sub);
   } else {
     text_out(g_f_body,left,sy(154),width,sy(106),
-             L"Install a game from a drive, transfer files from your computer or sign in to Steam.",g_br_sub);
+             L"从存储设备安装游戏、从电脑传输文件或登录 Steam。",g_br_sub);
   }
   fill_rrect(left,sy(278),width,sc(1),0,g_br_border);
-  const wchar_t* sources[]={L"Browse USB drives",L"Choose a folder",L"Network transfer",L"Steam library",L"Rescan library"};
-  const wchar_t* actions[]={L"Game details",L"Executable",L"Input mode",L"Mods",
-     game && game->is_external ? L"Save to Xbox" :
-     g_delete_confirm_idx==g_selected ? L"Confirm uninstall" : L"Uninstall"};
+  const wchar_t* sources[]={L"浏览 USB 存储设备",L"选择文件夹",L"网络传输",L"Steam 游戏库",L"重新扫描游戏库"};
+  const wchar_t* actions[]={L"游戏详情",L"可执行文件",L"输入模式",L"模组",
+     game && game->is_external ? L"保存到 Xbox" :
+     g_delete_confirm_idx==g_selected ? L"确认卸载" : L"卸载"};
   const int source_icons[]={13,14,15,7,8};
   const int icons[]={17,7,0,5,13};
   for (int i=0;i<s.count();++i) {
@@ -116,14 +116,15 @@ void draw_library_drawer() {
     if (game && i==1) value=game->exe;
     if (game && i==2) {
       value=game->meta;
-      if (value==L"auto") value=L"Automatic";
-      if (value==L"kbm") value=L"Keyboard & mouse";
-      if (value==L"controller") value=L"Controller";
+      if (value==L"auto") value=L"自动";
+      if (value==L"kbm") value=L"键盘和鼠标";
+      if (value==L"pad2kbm") value=L"手柄模拟键鼠";
+      if (value==L"controller") value=L"手柄";
     }
     if (game && i==3) {
       value=game->mod_badge;
-      if (value.find(L"Mods: ")==0) value.erase(0,6);
-      if (value==L"vanilla") value=L"Off";
+      if (value.find(L"模组：")==0) value.erase(0,3);
+      if (value==L"原版") value=L"关闭";
     }
     text_out_line(g_f_nav,b.x+sx(54),b.y,value.empty()?sx(392):sx(168),b.h,
                   manage ? actions[i] : sources[i],ink,DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -134,7 +135,7 @@ void draw_library_drawer() {
   const auto back=library_drawer_back();
   if (back.hover()) fill_rrect(back.x,back.y,back.w,back.h,sc(8),g_br_glass2);
   text_out_line(g_f_nav,back.x+sx(14),back.y,back.w,back.h,
-                g_controller_active ? L"B   Back" : L"‹   Back",g_br_sub,
+                g_controller_active ? L"B   返回" : L"‹   返回",g_br_sub,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
@@ -147,31 +148,31 @@ void draw_console_content() {
   if (!rise.visible) return;
   const dashboard_box back{sx(64),sy(42),sx(120),sy(44)};
   if (back.hover()) fill_rrect(back.x,back.y,back.w,back.h,sc(8),g_br_glass2);
-  text_out_line(g_f_nav,back.x,back.y,back.w,back.h,L"‹   Back",g_br_white,
+  text_out_line(g_f_nav,back.x,back.y,back.w,back.h,L"‹   返回",g_br_white,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   if (s.page == console_page::power) {
-    text_out_line(g_f_hero_md,sx(64),sy(286),sx(800),sy(90),L"Console power",g_br_white);
+    text_out_line(g_f_hero_md,sx(64),sy(286),sx(800),sy(90),L"主机电源",g_br_white);
     text_out_line(g_f_nav,sx(64),sy(397),sx(1150),sy(40),
-                  L"Hold the Xbox button to turn off or restart your console.",g_br_sub);
-    draw_console_button(0,L"Back");
+                  L"长按 Xbox 键可关闭或重启主机。",g_br_sub);
+    draw_console_button(0,L"返回");
     return;
   }
   if (g_selected < 0 || g_selected >= int(g_games.size())) return;
   const auto& game = g_games[g_selected];
   if (s.page == console_page::framing) {
-    const auto label = L"Frame artwork     " + std::to_wstring(s.draft.x) + L"%   /   " +
+    const auto label = L"裁剪图片     " + std::to_wstring(s.draft.x) + L"%   /   " +
                        std::to_wstring(s.draft.y) + L"%";
     text_out_line(g_f_h2,sx(64),sy(568),sx(940),sy(50),label.c_str(),g_br_white);
     text_out_line(g_f_nav,sx(64),sy(621),sx(1160),sy(40),
-                  L"Use the arrows or D-pad to move the crop. X resets. Back cancels.",g_br_sub);
-    draw_console_button(0,L"Save");
-    draw_console_button(1,L"Reset");
+                  L"用箭头键或方向键移动裁剪区域。按 X 重置，按返回取消。",g_br_sub);
+    draw_console_button(0,L"保存");
+    draw_console_button(1,L"重置");
     return;
   }
   draw_console_title(game,sy(326));
   if (s.page == console_page::media) {
-    text_out_line(g_f_h2,sx(64),sy(390),sx(740),sy(60),L"Screenshots & trailers",g_br_white);
-    text_out_line(g_f_nav,sx(64),sy(450),sx(820),sy(50),L"Scan to view this game's media on Steam.",g_br_sub);
+    text_out_line(g_f_h2,sx(64),sy(390),sx(740),sy(60),L"截图与预告片",g_br_white);
+    text_out_line(g_f_nav,sx(64),sy(450),sx(820),sy(50),L"扫码在 Steam 上查看此游戏的截图和视频。",g_br_sub);
     draw_qr_for_text("https://store.steampowered.com/app/"+std::to_string(cover_art_appid(game.key_utf8))+"/",
                      sx(64),sy(510),sc(154));
     const int count = cover_art_gallery_size(cover_art_appid(game.key_utf8));
@@ -180,12 +181,12 @@ void draw_console_content() {
       if (shot) draw_clipped_cover(shot,sx(628),sy(180),sx(748),sy(421),sc(14),1,false,false,true);
     }
     const std::wstring status = count > 0 ? std::to_wstring(1+s.shot%count)+L"  /  "+std::to_wstring(count) :
-                                count < 0 ? L"Loading screenshots…" : L"No screenshots available";
+                                count < 0 ? L"正在加载截图…" : L"暂无截图";
     text_out_line(g_f_nav,sx(628),sy(622),sx(748),sy(42),status.c_str(),g_br_white,
                   DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    draw_console_button(0,L"Back");
-    draw_console_button(1,L"Previous");
-    draw_console_button(2,L"Next");
+    draw_console_button(0,L"返回");
+    draw_console_button(1,L"上一张");
+    draw_console_button(2,L"下一张");
     return;
   }
   const auto entry=dashboard_history.titles.find(game.key_utf8);
@@ -196,16 +197,16 @@ void draw_console_content() {
     if (!field.empty()) line += (line.empty() ? L"" : L"     ·     ") + field;
   text_out_line(g_f_nav,sx(64),sy(354),sx(1050),sy(40),line.c_str(),g_br_sub,
                 DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
-  draw_console_button(0,game.is_external && !game.win32_readable ? L"Install" : L"Play");
-  draw_console_button(1,L"Manage");
-  draw_console_button(2,L"Frame artwork");
-  if (s.media) draw_console_button(3,L"Gallery");
+  draw_console_button(0,game.is_external && !game.win32_readable ? L"安装" : L"开始");
+  draw_console_button(1,L"管理");
+  draw_console_button(2,L"裁剪图片");
+  if (s.media) draw_console_button(3,L"画廊");
   const int mark=s.media?4:3;
-  draw_console_button(mark,record.favorite?L"Unfavorite":L"Favorite");
-  draw_console_button(mark+1,record.collection==1?L"Mark finished":record.collection==2?L"Remove from lists":L"Add to Up next");
+  draw_console_button(mark,record.favorite?L"取消收藏":L"收藏");
+  draw_console_button(mark+1,record.collection==1?L"标为已通关":record.collection==2?L"从列表移除":L"加入待玩列表");
   std::wstring played=last_played_date(record.last_played);
-  if (!played.empty()) played=L"Last played   "+played+L"      ·      ";
-  played+=L"Collection   "+std::wstring(record.collection?library_catalog::groups[record.collection+2]:L"None");
+  if (!played.empty()) played=L"上次游玩   "+played+L"      ·      ";
+  played+=L"合集   "+std::wstring(record.collection?library_catalog::groups[record.collection+2]:L"无");
   text_out_line(g_f_body,sx(64),sy(519),sx(1240),sy(40),played.c_str(),g_br_white);
 
   fill_rrect(sx(64),sy(580),g_w-sx(128),sy(1),0,g_br_border_hi);
@@ -217,15 +218,15 @@ void draw_console_content() {
     text_out_line(g_f_nav,sx(x),sy(718),sx(w),sy(32),detail.c_str(),g_br_sub,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
   };
-  std::wstring elapsed = std::to_wstring(record.seconds/3600)+L"h "+
-                         std::to_wstring(record.seconds/60%60)+L"m";
-  if (record.seconds < 60) elapsed = std::to_wstring(record.seconds)+L"s";
-  metric(64,335,L"Time on this console",record.sessions ? elapsed : L"No sessions yet",
-         record.sessions ? std::to_wstring(record.sessions)+(record.sessions==1 ? L" session" : L" sessions") : L"");
-  metric(452,435,L"Achievements",record.known ? std::to_wstring(record.unlocked)+L" unlocked" : L"No data yet",
-         record.latest.empty() ? L"" : L"Latest   "+utf8_to_wstring(record.latest));
+  std::wstring elapsed = std::to_wstring(record.seconds/3600)+L" 小时 "+
+                         std::to_wstring(record.seconds/60%60)+L" 分";
+  if (record.seconds < 60) elapsed = std::to_wstring(record.seconds)+L" 秒";
+  metric(64,335,L"本机游玩时长",record.sessions ? elapsed : L"暂无游玩记录",
+         record.sessions ? std::to_wstring(record.sessions)+(record.sessions==1 ? L" 次游玩" : L" 次游玩") : L"");
+  metric(452,435,L"成就",record.known ? std::to_wstring(record.unlocked)+L" 项已解锁" : L"暂无数据",
+         record.latest.empty() ? L"" : L"最近   "+utf8_to_wstring(record.latest));
   const auto& input = game.meta;
-  metric(944,420,L"Input mode",input == L"controller" ? L"Controller" :
-         input == L"pad2kbm" ? L"Pad to keyboard" : input == L"kbm" ? L"Keyboard & mouse" : L"Automatic",
+  metric(944,420,L"输入模式",input == L"controller" ? L"手柄" :
+         input == L"pad2kbm" ? L"手柄模拟键鼠" : input == L"kbm" ? L"键盘和鼠标" : L"自动",
          game.mod_badge);
 }

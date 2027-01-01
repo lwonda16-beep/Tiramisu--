@@ -31,7 +31,7 @@ jobs:
           ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
           echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: sdk
         with:
           path: ~/.cache/uwp-crossbuild/xwin
@@ -43,15 +43,33 @@ jobs:
           echo 'd870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  /tmp/xwin.tar.gz' | sha256sum -c -
           tar xf /tmp/xwin.tar.gz -C /tmp
           "$(find /tmp/xwin* -name xwin -type f | head -1)" --accept-license --arch x86_64 splat --output "$HOME/.cache/uwp-crossbuild/xwin"
-      - uses: actions/cache@v4
+      - uses: actions/cache/save@v4
+        if: steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/uwp-crossbuild/xwin
+          key: windows-x64-xwin-010-v1
+      - uses: actions/cache/restore@v4
+        id: mono
         with:
           path: ~/.cache/tiramisu/mono-uwp/out
           key: mono-x64-${{ hashFiles('third_party/mono-uwp/**','tools/uwp/**') }}
-      - name: 构建 FNA 并运行离线测试
+      - name: 编译 Mono 运行库
+        run: |
+          ls ~/.cache/uwp-crossbuild/xwin/sdk/include
+          third_party/mono-uwp/build-mono-uwp.sh
+      - uses: actions/cache/save@v4
+        if: steps.mono.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/tiramisu/mono-uwp/out
+          key: mono-x64-${{ hashFiles('third_party/mono-uwp/**','tools/uwp/**') }}
+      - name: 编译 FNA、内置测试程序并检查界面
         run: |
           third_party/build-fna-stack.sh
-          tools/build-test.sh > /tmp/gate.log 2>&1 || { tail -100 /tmp/gate.log; exit 1; }
-          tail -10 /tmp/gate.log
+          tools/build-hello.sh
+          clang++ -std=c++20 -Isrc/host tests/test_ui_controller.cpp -o /tmp/controller
+          /tmp/controller
+          clang++ -std=c++20 tests/test_dashboard_motion.cpp -o /tmp/motion
+          /tmp/motion
       - name: 编译 Xbox 客户端并整理资源
         run: |
           SKIP_GATE=1 tools/build-host.sh
@@ -62,6 +80,30 @@ jobs:
           name: layout-x64
           path: layout.tar
           retention-days: 1
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TRT_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/uwp-crossbuild/xwin
+          key: windows-x64-xwin-010-v1
+      - name: 离线回归测试
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers mono-devel mono-utils python3-pil
+          mkdir -p ~/.local/bin
+          ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
+          export PATH=/usr/lib/llvm-19/bin:$PATH
+          ulimit -s 65536
+          third_party/build-fna-stack.sh
+          stdbuf -oL tools/build-test.sh > /tmp/gate.log 2>&1 || { tail -100 /tmp/gate.log; exit 1; }
+          tail -10 /tmp/gate.log
   package:
     needs: build
     runs-on: windows-2022

@@ -33,23 +33,23 @@ void draw_library_screen() {
   const bool ready=usb ? !g_usb_items.empty() : game!=nullptr;
   const int count=usb ? int(g_usb_items.size()) : catalog.count();
   if (usb) {
-    collection_action(l.back,L'B',L"Library",g_br_xbox_b);
+    collection_action(l.back,L'B',L"游戏库",g_br_xbox_b);
   } else {
-    text_out_line(g_f_stat,sx(48),sy(99),sx(245),sy(62),L"Library",g_br_white);
-    std::wstring filter=g_controller_active?L"LT   Find":L"Find  (F4)";
+    text_out_line(g_f_stat,sx(48),sy(99),sx(245),sy(62),L"游戏库",g_br_white);
+    std::wstring filter=g_controller_active?L"LT   查找":L"查找（F4）";
     filter+=L"    ·    "+std::wstring(library_catalog::groups[catalog.group])+L"    ·    "+library_catalog::sorts[catalog.order];
     if(!catalog.query.empty()) filter+=L"    ·    "+utf8_to_wstring(catalog.query);
     fill_rrect(l.find.x,l.find.y,l.find.w,l.find.h,sc(7),l.find.hover()?g_br_glass2:g_br_glass);
     text_out_line(g_f_nav,l.find.x+sx(16),l.find.y,l.find.w-sx(32),l.find.h,filter.c_str(),g_br_white,
                   DWRITE_TEXT_ALIGNMENT_CENTER,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    const auto size=std::to_wstring(count)+(count==1?L" game":L" games");
-    const float after_title=sx(48)+measure_text_width(g_f_stat,L"Library")+sx(20);
+    const auto size=std::to_wstring(count)+(count==1?L" 款游戏":L" 款游戏");
+    const float after_title=sx(48)+measure_text_width(g_f_stat,L"游戏库")+sx(20);
     text_out_line(g_f_nav,after_title,sy(120),sx(240),sy(34),size.c_str(),g_br_sub);
   }
   if (g_storage_total_gb>.1) {
     const float used=std::clamp(float(g_storage_used_gb/g_storage_total_gb),0.f,1.f);
     wchar_t space[64];
-    swprintf(space,64,L"%.1f GB free",std::max(0.,g_storage_total_gb-g_storage_used_gb));
+    swprintf(space,64,L"可用 %.1f GB",std::max(0.,g_storage_total_gb-g_storage_used_gb));
     text_out_line(g_f_small,sx(1000),sy(104),sx(200),sy(34),space,g_br_sub,
                   DWRITE_TEXT_ALIGNMENT_TRAILING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     fill_rrect(sx(1216),sy(118),sx(176),sy(6),sc(3),g_br_border_hi);
@@ -58,14 +58,14 @@ void draw_library_screen() {
   const bool preview=!usb && shown!=g_selected;
   if (ready && !preview) {
     const bool install=usb || (game && game->is_external && !game->win32_readable);
-    collection_action(l.play,L'A',install ? L"Install" : L"Play",g_br_xbox_a,true);
+    collection_action(l.play,L'A',install ? L"安装" : L"开始",g_br_xbox_a,true);
   }
-  if (!usb && ready && !preview) collection_action(l.manage,L'X',L"Manage",g_br_xbox_x);
-  if (usb) collection_action(l.manage,L'X',L"Folder",g_br_xbox_x);
-  collection_action(l.add,L'Y',usb ? L"Rescan" : L"Add games",g_br_xbox_y);
+  if (!usb && ready && !preview) collection_action(l.manage,L'X',L"管理",g_br_xbox_x);
+  if (usb) collection_action(l.manage,L'X',L"文件夹",g_br_xbox_x);
+  collection_action(l.add,L'Y',usb ? L"重新扫描" : L"添加游戏",g_br_xbox_y);
   if (usb) {
-    std::wstring title=g_usb_installing ? L"Installing   "+std::to_wstring(int(100*g_usb_install_pct))+
-      L"%   "+g_usb_install_label : g_usb_volumes.empty() ? L"USB drives" : g_usb_volumes.front();
+    std::wstring title=g_usb_installing ? L"正在安装   "+std::to_wstring(int(100*g_usb_install_pct))+
+      L"%   "+g_usb_install_label : g_usb_volumes.empty() ? L"USB 存储设备" : g_usb_volumes.front();
     text_out_line(g_f_h2,sx(48),sy(165),sx(832),sy(46),title.c_str(),g_br_white);
     if (g_usb_installing)
       fill_rrect(sx(48),sy(217),sx(832)*std::clamp(g_usb_install_pct,.01f,1.f),sy(4),sc(2),g_br_accent);
@@ -74,8 +74,8 @@ void draw_library_screen() {
     const float tw=std::min(sx(550),measure_text_width(g_f_h2,title.c_str())+sx(6));
     text_out_line(g_f_h2,sx(48),sy(162),tw,sy(48),title.c_str(),g_br_white,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER,true);
-    const std::wstring device = preview ? L"Click to select" :
-      game->source_badge.empty() ? (game->is_external ? L"USB" : L"Internal storage") : game->source_badge;
+    const std::wstring device = preview ? L"点击选择" :
+      game->source_badge.empty() ? (game->is_external ? L"USB" : L"内部存储") : game->source_badge;
     const float dx=sx(68)+tw;
     text_out_line(g_f_body,dx,sy(164),sx(655)-dx,sy(48),device.c_str(),g_br_sub,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -85,10 +85,10 @@ void draw_library_screen() {
   if (!ready) {
     draw_section_icon(usb?13:17,g_w*.5f-sc(34),sy(334),g_br_accent,68);
     text_out_line(g_f_hero_md,0,sy(424),g_w,sy(56),
-                  usb ? L"No games found on USB" : !g_games.empty()?L"No matching games":L"Add your first game",g_br_white,DWRITE_TEXT_ALIGNMENT_CENTER);
+                  usb ? L"USB 设备上未找到游戏" : !g_games.empty()?L"没有匹配的游戏":L"添加你的首款游戏",g_br_white,DWRITE_TEXT_ALIGNMENT_CENTER);
     text_out_line(g_f_body,0,sy(494),g_w,sy(40),usb ?
-      L"Connect an NTFS or exFAT drive with a game folder, ZIP or ISO, then select Rescan." :
-      !g_games.empty()?L"Open Find to change collections, search or reset filters.":L"Choose Add games to browse Steam, transfer from a computer or connect a USB drive.",
+      L"连接含游戏文件夹、ZIP 或 ISO 的 NTFS 或 exFAT 设备，然后选择重新扫描。" :
+      !g_games.empty()?L"打开查找，切换合集、搜索游戏或重置筛选条件。":L"选择添加游戏，浏览 Steam、从电脑传输或连接 USB 设备。",
       g_br_sub,DWRITE_TEXT_ALIGNMENT_CENTER);
     return;
   }
@@ -106,7 +106,7 @@ void draw_library_screen() {
       const auto info=item.drive_badge+L"    "+item.kind+L"    "+item.size_str;
       text_out_line(g_f_body,b.x+sx(685),b.y,sx(410),b.h,info.c_str(),g_br_sub,
                     DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-      text_out_line(g_f_nav,b.x+sx(1100),b.y,sx(216),b.h,item.installed_internal?L"Installed":L"Install",
+      text_out_line(g_f_nav,b.x+sx(1100),b.y,sx(216),b.h,item.installed_internal?L"已安装":L"安装",
                     sel?g_br_accent:g_br_sub,DWRITE_TEXT_ALIGNMENT_TRAILING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     }
     return;

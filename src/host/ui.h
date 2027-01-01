@@ -24,8 +24,8 @@ struct ui_game {
   std::string key_utf8;      // UTF-8 game key for cover_art lookup
   bool is_external = false;
   bool win32_readable = true;
-  std::wstring source_badge; // e.g. L"USB E: · NTFS" or L"Internal SSD"
-  std::wstring mod_badge;    // e.g. L"Mods: 2 active (default)" or L"Mods: vanilla"
+  std::wstring source_badge; // e.g. L"USB E: · NTFS" or L"内置固态硬盘"
+  std::wstring mod_badge;    // e.g. L"模组：已启用 2 个（默认）" or L"模组：原版"
   bool has_alternate_exe = false;
 };
 
@@ -33,7 +33,7 @@ struct ui_usb_item {
   std::wstring id;
   std::wstring name;
   std::wstring drive_badge;  // e.g. L"E: · NTFS"
-  std::wstring kind;         // L"Folder" | L"ZIP" | L"ISO"
+  std::wstring kind;         // L"文件夹" | L"ZIP" | L"ISO"
   std::wstring size_str;
   bool win32_readable = true;
   bool installed_internal = false;
