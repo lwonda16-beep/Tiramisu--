@@ -21,6 +21,11 @@ Vendored, with licenses preserved in their directories:
 | AMD FidelityFX SDK v1.1.4 (`ffx_opticalflow`, `ffx_frameinterpolation`, `ffx_spd`) | `src/trt/fsr3_fg/` | MIT | FSR 3.1 optical-flow pyramid, scene-change divergence, vector-field projection, and frame-interpolation shaders for TFX frame generation (`GPUOpen-LibrariesAndSDKs/FidelityFX-SDK` `v1.1.4`, formerly `GPUOpen-Effects/FidelityFX-SDK`) |
 | Wine (`dlls/msvcrt`, `dlls/msvcp90` / `msvcp120` / `msvcp140`, adapted) | `src/trt/trt_crt_core.inc`, `src/trt/x86_crt_fileio.inc`, `src/trt/trt_msvcp140_core.inc`, `src/trt/x86_msvcp140.inc`, `src/trt/bridge_msvcrt.cpp`, `src/trt/bridge_thread.cpp`, `src/trt/x86_bridge.cpp` | LGPL-2.1 | C-runtime implementation (`dlls/msvcrt`: file IO, time, formatted IO, errno, exception filter, `__p__*` accessors, `math.c` `__libm_sse2_*` register thunks, `except_i386.c` `_EH_prolog` / `_except_handler3` disposition) and C++ iostream/locale/exception/condvar/Concurrency core (`dlls/msvcp90/{ios.c,locale.c,string.c,exception.c,misc.c,msvcp_main.c,msvcp90.h}` compiled for `_MSVCP_VER=120 / 140`, `_Cnd_*` + `_Xtime_diff_to_millis*`, `dlls/msvcrt/{exception_ptr.c,cppexcept.h,cxx.h,except.c}`, `dlls/concrt140/details.c`) adapted from Wine @ 42c95e676ec8 (Release 12.0-rc1) for the Wine-port "having" engine; full notice in `THIRD_PARTY_NOTICES.md` |
 
+| Mesa 26.3.3 (GLOn12 `d3d12` Gallium, Dozen `dzn` Vulkan, `spirv_to_dxil`) | `third_party/mesa/` (built out-of-tree via `build-mesa-d3d12.sh`) | MIT | Optional user-mode OpenGL 4.x/GLES and Vulkan 1.2 on D3D12 backend |
+| DirectX-Headers 1.619.1 | Meson subproject of `third_party/mesa/` | MIT | D3D12 C/C++ headers for Mesa `d3d12` / `dzn` |
+| zlib 1.3.1 | Meson subproject of `third_party/mesa/` | Zlib | Mesa on-disk shader cache compression |
+| SPIRV-Tools (optional) | Upstream Mesa dependency when validation enabled | Apache-2.0 | SPIR-V validation/optimization tooling |
+
 Everything else in this repository is original code, MIT licensed — see
 `LICENSE`. D3D9/D3D8/DDraw bridges follow the published semantics of
 D3D9On12 and cnc-ddraw (both MIT) without shipping their code.

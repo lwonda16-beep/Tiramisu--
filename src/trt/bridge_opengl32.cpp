@@ -5,6 +5,7 @@
 // FBOs/RBOs/textures/samplers, GLSL->HLSL compilation (via glsl_to_hlsl),
 // uniform/attrib/UBO/sampler reflection, compute dispatch, and 180+ GL/WGL procs.
 #include "bridge_opengl32.h"
+#include "mesa_backend.h"
 #include "glsl_hlsl.h"
 #include "thunk.h"
 
@@ -1879,6 +1880,9 @@ static void* create_wgl_context(void* hdc, void* share_ctx) {
 }
 
 void* TRT_GUEST_ABI trt_wglCreateContext(void* hdc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.create_context)
+    return icd.create_context(hdc, icd.user);
   return create_wgl_context(hdc, nullptr);
 }
 
@@ -1889,11 +1893,21 @@ void* TRT_GUEST_ABI trt_wglCreateLayerContext(void* hdc, int layer_plane) {
 
 void* TRT_GUEST_ABI trt_wglCreateContextAttribsARB(void* hdc, void* share_ctx,
                                                    const int* attrib_list) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd)) {
+    if (icd.create_context_attribs)
+      return icd.create_context_attribs(hdc, share_ctx, attrib_list, icd.user);
+    if (icd.create_context)
+      return icd.create_context(hdc, icd.user);
+  }
   (void)attrib_list;
   return create_wgl_context(hdc, share_ctx);
 }
 
 int TRT_GUEST_ABI trt_wglDeleteContext(void* hglrc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.delete_context)
+    return icd.delete_context(hglrc, icd.user);
   std::lock_guard<std::mutex> lk(g_gl_mu);
   const auto it = find_wgl_context(hglrc);
   if (it == g_contexts.end()) return 0;
@@ -1909,6 +1923,9 @@ int TRT_GUEST_ABI trt_wglDeleteContext(void* hglrc) {
 }
 
 int TRT_GUEST_ABI trt_wglMakeCurrent(void* hdc, void* hglrc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.make_current)
+    return icd.make_current(hdc, hglrc, icd.user);
   std::lock_guard<std::mutex> lk(g_gl_mu);
   if (!hglrc) {
     t_wgl.set(nullptr);
@@ -2028,6 +2045,9 @@ int TRT_GUEST_ABI trt_wglSwapLayerBuffers(void* hdc, u32) {
 // No Wine source: routes directly to Tiramisu's existing trt_wgl_swap_buffers
 // present path (matching GDI SwapBuffers -> trt_wgl_swap_buffers).
 int TRT_GUEST_ABI trt_wglSwapBuffers(void* hdc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.swap_buffers)
+    return icd.swap_buffers(hdc, icd.user);
   return trt_wgl_swap_buffers(hdc);
 }
 
@@ -2120,6 +2140,11 @@ int TRT_GUEST_ABI trt_wglGetSwapIntervalEXT(void) {
 }
 
 void* TRT_GUEST_ABI trt_wglGetProcAddress(const char* name) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd)) {
+    if (trt_mesa_is_wgl_wrapper_symbol(name)) return trt_gl_find_proc(name);
+    return icd.get_proc_address ? icd.get_proc_address(name, icd.user) : nullptr;
+  }
   return trt_gl_find_proc(name);
 }
 
@@ -6274,6 +6299,15 @@ extern "C" {
 
 void* trt_gl_find_proc(const char* name) {
   if (!name || !name[0]) return nullptr;
+  if (trt_mesa_gl_active()) {
+    if (trt_mesa_is_wgl_wrapper_symbol(name)) {
+      for (const auto& proc : k_all_gl_procs) {
+        if (strcmp(proc.name, name) == 0) return proc.fn;
+      }
+      return nullptr;
+    }
+    return trt_mesa_gl_resolve_export(name);
+  }
   for (const auto& proc : k_all_gl_procs) {
     if (strcmp(proc.name, name) == 0) return proc.fn;
   }
@@ -6300,6 +6334,10 @@ int trt_gl_render_hooks_present(void) {
 }
 
 int trt_wgl_swap_buffers(void* hdc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.swap_buffers) {
+    return icd.swap_buffers(hdc, icd.user);
+  }
   std::lock_guard<std::mutex> lk(g_gl_mu);
   if (wgl_ctx* c = cur_ctx()) {
     c->hdc = hdc ? hdc : c->hdc;

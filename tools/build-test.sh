@@ -1905,3 +1905,10 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
 #         replaying startup API sequences for Unity, Unreal, Godot 3/4,
 #         GameMaker, Cocos2d-x (PE32), FNA/XNA, Steamworks, and middleware. ---
 bash tools/engine-replay.sh --reuse-libtrt
+
+# --- 80. Selectable Mesa D3D12 backend (GLOn12 / Dozen / spirv_to_dxil):
+#         default D3D11, settings.ini + env toggle, automatic D3D11 fallback
+#         when ICD or DXIL signing is absent, WGL/Vulkan ICD dispatch, and
+#         5120 MB GPU memory budget accounting. ---
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie   tests/test_mesa_backend.cpp src/host/settings.cpp "$out/libtrt.a" -lpthread   -o "$out/test_mesa_backend"
+"$out/test_mesa_backend"

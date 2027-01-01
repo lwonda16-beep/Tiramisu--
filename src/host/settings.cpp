@@ -187,6 +187,8 @@ constexpr dashboard_setting<std::string> dashboard_text[] = {
     {"pad_remap", &host_settings::pad_remap},
     {"tfx_mode", &host_settings::tfx_mode},
     {"tfx_frame_gen", &host_settings::tfx_frame_gen},
+    {"gl_backend", &host_settings::gl_backend},
+    {"vk_backend", &host_settings::vk_backend},
     {"network_games_root", &host_settings::network_games_root},
     {"update_feed_url", &host_settings::update_feed_url},
     {"needs_feed_url", &host_settings::needs_feed_url},
@@ -513,6 +515,9 @@ std::string host_settings::to_ini() const {
   s += buf;
   s += vsync ? "vsync=1\n" : "vsync=0\n";
   s += shader_cache ? "shader_cache=1\n" : "shader_cache=0\n";
+  snprintf(buf, sizeof(buf), "gl_backend=%s\nvk_backend=%s\n",
+           gl_backend.c_str(), vk_backend.c_str());
+  s += buf;
   snprintf(buf, sizeof(buf),
            "audio_buffer_ms=%d\ninput_deadzone=%d\ntexture_quality=%d\n",
            audio_buffer_ms, input_deadzone, texture_quality);
@@ -661,6 +666,10 @@ int host_settings::apply_ini(const std::string& text) {
       deferred_vmem_threshold_mb = clampi(parse_ini_int(val), 1, 512);
     } else if (key == "vsync") {
       vsync = (val == "1" || val == "true");
+    } else if (key == "gl_backend") {
+      gl_backend = (val == "mesa" || val == "auto") ? val : "d3d11";
+    } else if (key == "vk_backend") {
+      vk_backend = (val == "mesa" || val == "auto") ? val : "d3d11";
     } else if (key == "shader_cache") {
       shader_cache = (val == "1" || val == "true");
     } else if (key == "audio_buffer_ms") {
@@ -1590,6 +1599,27 @@ bool trt_settings_quick_menu_enabled() {
 // Weak-linked wrapper consumed by bridge_vulkan's shader cache
 // (bridge_vulkan.cpp calls this through a weak symbol; offline test binaries
 // without this file resolve it to null and keep the cache enabled).
+std::string trt_settings_gl_backend() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  return g_live.gl_backend;
+}
+std::string trt_settings_vk_backend() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  return g_live.vk_backend;
+}
+extern "C" int trt_settings_gl_backend_mode() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (g_live.gl_backend == "mesa") return 1;
+  if (g_live.gl_backend == "auto") return 2;
+  return 0;
+}
+extern "C" int trt_settings_vk_backend_mode() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (g_live.vk_backend == "mesa") return 1;
+  if (g_live.vk_backend == "auto") return 2;
+  return 0;
+}
+
 extern "C" int trt_settings_shader_cache_int() {
   std::lock_guard<std::mutex> lk(g_mu);
   return g_live.shader_cache ? 1 : 0;
