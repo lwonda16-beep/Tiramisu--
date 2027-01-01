@@ -1082,6 +1082,12 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   -o "$out/test_wave1"
 "$out/test_wave1"
 
+# --- 29b. Issue #26 per-thread static TLS template + TEB growth suite ---
+clang++ -std=c++20 -O2 -Wall -no-pie \
+  tests/test_tls_threads.cpp "$out/libtrt.a" -lpthread \
+  -o "$out/test_tls_threads"
+"$out/test_tls_threads"
+
 # --- 30. Wave 2 suite (D3D12 / DXGI 1.6; extended with MojoShader/d3d8to9/gl4es/MF) ---
 clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_wave2.cpp "$out/libtrt.a" -lpthread \

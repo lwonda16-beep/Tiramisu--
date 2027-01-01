@@ -10,6 +10,18 @@
   so parallel Source/Steam threads cannot collide on a handle slot. Adds
   regression coverage in `tests/test_reg.cpp` for every predefined HKEY in both
   forms, HKCC subkeys, and concurrent open/close.
+- **Loader TLS (#26):** fix per-thread PE static TLS template materialization for
+  engine-created guest threads (`CreateThread` / `_beginthreadex`). When a guest
+  module with a PE TLS directory loads after worker threads already exist, the new
+  template (and any growth of the per-thread `ThreadLocalStoragePointer` slots
+  array) is now broadcast into every live thread's state and, on Windows, into the
+  real TEB's `ThreadLocalStoragePointer` field while a guest call is active.
+  Template raw bytes are clamped to the declared block size before copying so a
+  malformed TLS directory cannot overrun the per-thread block. Thread-local TLS
+  state is unregistered under the guard during thread teardown. Verified offline
+  by `tests/test_tls_threads.cpp` (parked worker threads observe a late high-index
+  template, zero-fill sizing, per-thread isolation, and oversized-raw clamping).
+  Xbox hardware behavior remains unverified.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`
