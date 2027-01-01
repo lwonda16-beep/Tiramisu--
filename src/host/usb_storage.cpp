@@ -761,13 +761,13 @@ bool win32_copy_file_progress(const std::string& src, const std::string& dst,
                               std::string* err) {
   FILE* in = _wfopen(host_u82ws(src).c_str(), L"rb");
   if (!in) {
-    if (err) *err = "Read error on USB file: " + item_label;
+    if (err) *err = "USB 文件读取失败：" + item_label;
     return false;
   }
   FILE* out = _wfopen(host_u82ws(dst).c_str(), L"wb");
   if (!out) {
     fclose(in);
-    if (err) *err = "Write error on Xbox storage: " + item_label;
+    if (err) *err = "Xbox 存储写入失败：" + item_label;
     return false;
   }
   std::vector<char> buf(4 * 1024 * 1024);
@@ -779,13 +779,13 @@ bool win32_copy_file_progress(const std::string& src, const std::string& dst,
     if (rd == 0) {
       if (ferror(in)) {
         ok = false;
-        if (err) *err = "Read error on USB file: " + item_label;
+        if (err) *err = "USB 文件读取失败：" + item_label;
       }
       break;
     }
     if (fwrite(buf.data(), 1, rd, out) != rd) {
       ok = false;
-      if (err) *err = "Disk full or write error writing " + item_label;
+      if (err) *err = "空间不足或写入失败：" + item_label;
       break;
     }
     *done_bytes += rd;
@@ -794,7 +794,7 @@ bool win32_copy_file_progress(const std::string& src, const std::string& dst,
   }
   if (fclose(out) != 0 && ok) {
     ok = false;
-    if (err) *err = "Disk full flushing " + item_label;
+    if (err) *err = "保存时空间不足：" + item_label;
   }
   fclose(in);
   return ok;
@@ -807,7 +807,7 @@ bool win32_copy_tree_progress(const std::string& src, const std::string& dst,
   WIN32_FIND_DATAW fd{};
   HANDLE h = FindFirstFileW((host_u82ws(src) + L"\\*").c_str(), &fd);
   if (h == INVALID_HANDLE_VALUE) {
-    if (err) *err = "Cannot read source USB directory";
+    if (err) *err = "无法读取 USB 源目录";
     return false;
   }
   bool ok = true;
@@ -822,7 +822,7 @@ bool win32_copy_tree_progress(const std::string& src, const std::string& dst,
         break;
       }
     } else if (!win32_copy_file_progress(s_path, d_path, total_bytes, done_bytes,
-                                         "Copying " + label, fn, err)) {
+                                         "正在复制 " + label, fn, err)) {
       ok = false;
       break;
     }
@@ -842,7 +842,7 @@ bool broker_copy_file_stream(const winrt::Windows::Storage::StorageFile& file,
     std::vector<uint8_t> bytes(1024 * 1024);
     FILE* out = _wfopen(host_u82ws(dst_path).c_str(), L"wb");
     if (!out) {
-      if (err) *err = "Cannot create Xbox destination file";
+      if (err) *err = "无法在 Xbox 创建目标文件";
       return false;
     }
     std::vector<char> out_io(1024 * 1024);
@@ -861,7 +861,7 @@ bool broker_copy_file_stream(const winrt::Windows::Storage::StorageFile& file,
       }
       *done_bytes += n;
       g_usb_copy_done.store(*done_bytes);
-      webxfer_set_usb_install_status(true, "Downloading " + label,
+      webxfer_set_usb_install_status(true, "正在下载 " + label,
                                      *done_bytes, total_bytes, "");
     }
     if (fclose(out) != 0 && ok) {
@@ -870,7 +870,7 @@ bool broker_copy_file_stream(const winrt::Windows::Storage::StorageFile& file,
     }
     return ok;
   } catch (...) {
-    if (err) *err = "WinRT broker read failed for " + label;
+    if (err) *err = "WinRT 代理读取失败：" + label;
     return false;
   }
 }
@@ -894,7 +894,7 @@ bool broker_copy_folder_tree(const winrt::Windows::Storage::StorageFolder& folde
     }
     return true;
   } catch (...) {
-    if (err) *err = "WinRT broker folder traversal failed";
+    if (err) *err = "WinRT 代理无法遍历文件夹";
     return false;
   }
 }
@@ -924,7 +924,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
     std::lock_guard<std::mutex> lk(g_usb_copy_mu);
     g_usb_copy_label = target_name;
   }
-  webxfer_set_usb_install_status(true, "Downloading " + target_name + " from USB", 0, total, "");
+  webxfer_set_usb_install_status(true, "正在下载 " + target_name + "（来自 USB）", 0, total, "");
 
   bool ok = false;
   if (item.kind == "folder") {
@@ -943,7 +943,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
       if (!MoveFileExW(host_u82ws(stage_game).c_str(), host_u82ws(dst_base).c_str(),
                        MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
         ok = false;
-        err = "Cannot finalize install folder in the games root";
+        err = "无法在游戏根目录完成安装";
       }
     }
   } else if (item.kind == "zip") {
@@ -958,11 +958,11 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
     if (ok) {
       const std::string stage_game = stage + "\\" + target_name;
       CreateDirectoryW(host_u82ws(stage_game).c_str(), nullptr);
-      webxfer_set_usb_install_status(true, "Extracting " + target_name, done, total, "");
+      webxfer_set_usb_install_status(true, "正在解压 " + target_name, done, total, "");
       std::string znote;
       if (!webxfer_extract_zip_to_dir(zip_src, stage_game, &znote, true)) {
         ok = false;
-        err = "ZIP extract failed: " + znote;
+        err = "ZIP 解压失败：" + znote;
       } else {
         if (GetFileAttributesW(host_u82ws(dst_base).c_str()) != INVALID_FILE_ATTRIBUTES) {
           host_delete_dir_recursive(dst_base);
@@ -970,7 +970,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
         if (!MoveFileExW(host_u82ws(stage_game).c_str(), host_u82ws(dst_base).c_str(),
                          MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
           ok = false;
-          err = "Cannot move extracted game to the games root";
+          err = "无法将已解压的游戏移至游戏根目录";
         }
       }
     }
@@ -984,13 +984,13 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
       ok = broker_copy_file_stream(bfile, stage_iso, total, &done, target_name, &err);
     } else if (!item.path.empty()) {
       ok = win32_copy_file_progress(item.path, stage_iso, total, &done,
-                                    "Copying " + target_name, target_name + ext, &err);
+                                    "正在复制 " + target_name, target_name + ext, &err);
     }
     if (ok) {
       if (!MoveFileExW(host_u82ws(stage_iso).c_str(), host_u82ws(dst_iso).c_str(),
                        MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
         ok = false;
-        err = "Cannot save disc image to the games root";
+        err = "无法将光盘映像保存至游戏根目录";
       }
     }
   }
@@ -998,8 +998,8 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
   host_delete_dir_recursive(stage);
   {
     std::lock_guard<std::mutex> lk(g_usb_copy_mu);
-    g_usb_copy_toast = ok ? ("Installed from USB: " + target_name)
-                          : ("USB install failed: " + (err.empty() ? "unknown error" : err));
+    g_usb_copy_toast = ok ? ("已从 USB 安装：" + target_name)
+                          : ("USB 安装失败：" + (err.empty() ? "未知错误" : err));
   }
   webxfer_set_usb_install_status(false, "", done, total, err,
                                  ok ? ("USB -> " + target_name) : "");
@@ -1088,7 +1088,7 @@ bool poll(bool force) {
                   "), volumes=" + std::to_string(g_external_volumes.size())).c_str());
         if (g_external_volumes.size() > prev_cnt && !g_external_volumes.empty()) {
           const auto& v = g_external_volumes.back();
-          ui_toast(host_u82ws("USB Drive detected: " + v.name +
+          ui_toast(host_u82ws("检测到 USB 设备：" + v.name +
                               (v.fs.empty() ? "" : " [" + v.fs + "]")), 3.2f);
         }
         notify_changed = true;
@@ -1144,7 +1144,7 @@ void poll_folder_picker() {
         } catch (...) {}
         log_line(("storage: user picked USB folder: " + pname +
                   (ppath.empty() ? "" : (" (" + ppath + ")"))).c_str());
-        ui_toast(host_u82ws("Attached USB folder: " + pname), 3.0f);
+        ui_toast(host_u82ws("已连接 USB 文件夹：" + pname), 3.0f);
         poll(true);
       }
     }
@@ -1179,7 +1179,7 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
   std::string dest_path, why;
   if (!validate_install_destination(g_games_dir, target, &dest_path, &why)) {
     g_usb_copy_active.store(false);
-    ui_toast(host_u82ws("Cannot install " + target + ": " + why), 3.2f);
+    ui_toast(host_u82ws("无法安装 " + target + ": " + why), 3.2f);
     return false;
   }
 
@@ -1198,8 +1198,8 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
                              " (" + install_target_label(g_games_dir) + ")";
     log_line(line.c_str());
   }
-  ui_toast(host_u82ws("Installing " + target + " to " +
-                      install_target_label(g_games_dir) + "…"), 3.0f);
+  ui_toast(host_u82ws( "正在安装 " + target + " 到 " +
+                      std::string(!g_games_dir.empty() && (g_games_dir.front()=='D' || g_games_dir.front()=='d') ? "开发者驱动器" : "内部存储") + "…"), 3.0f);
   try {
     std::thread(usb_install_worker, found, target, bfolder, bfile).detach();
     return true;

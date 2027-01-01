@@ -467,7 +467,7 @@ int main() {
     CHECK(page.find("200 OK") != std::string::npos &&
               page.find("id=settings") != std::string::npos &&
               page.find("/api/settings") != std::string::npos &&
-              page.find("Connect another device") != std::string::npos &&
+              page.find("连接其他设备") != std::string::npos &&
               page.find("openDirPicker") != std::string::npos &&
               page.find("/api/backup-saves") != std::string::npos &&
               page.find("/api/debug-bundle") != std::string::npos,

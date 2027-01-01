@@ -960,7 +960,7 @@ void finish_url_download(const std::string& name, const std::string& error) {
     std::lock_guard<std::mutex> lock(g_mu);
     g_url_phase.clear();
     if (error.empty()) {
-      g.last_upload = name + " installed";
+      g.last_upload = name + " 已安装";
       g.last_error.clear();
       g.rescan_requested = true;
       g.rescan_game = name;
@@ -989,33 +989,33 @@ void download_game_url(std::string url, std::string name, std::string extension,
     using namespace winrt::Windows::Web::Http;
     using namespace winrt::Windows::Storage::Streams;
     if (GetFileAttributesA(destination.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      throw std::runtime_error("Game is already installed; choose a different name");
+      throw std::runtime_error("已安装同名游戏，请更改名称");
     }
     // Create a private directory on the same volume as the library. Only
     // rename the verified payload into the library after a complete transfer.
     const std::string candidate = incoming + "\\url-" + std::to_string(GetTickCount64());
     if (!CreateDirectoryA(candidate.c_str(), nullptr))
-      throw std::runtime_error("Cannot create download staging folder");
+      throw std::runtime_error("无法创建临时下载目录");
     stage = candidate;
     const std::string payload = stage + "\\payload" + extension;
     HttpClient http;
     const auto response = http.GetAsync(winrt::Windows::Foundation::Uri(winrt::to_hstring(url)),
                                         HttpCompletionOption::ResponseHeadersRead).get();
     if (!response.IsSuccessStatusCode())
-      throw std::runtime_error("Download HTTP " + std::to_string((int)response.StatusCode()));
+      throw std::runtime_error("下载失败，HTTP " + std::to_string((int)response.StatusCode()));
     uint64_t expected = 0;
     if (const auto length = response.Content().Headers().ContentLength()) expected = length.Value();
     ULARGE_INTEGER available{};
     if (expected && GetDiskFreeSpaceExA(incoming.c_str(), &available, nullptr, nullptr) &&
         expected > available.QuadPart)
-      throw std::runtime_error("Insufficient storage for download");
+      throw std::runtime_error("存储空间不足，无法下载");
     g_url_expected = expected;
-    set_phase("Downloading");
+    set_phase("正在下载");
     auto stream = response.Content().ReadAsInputStreamAsync().get();
     Buffer buffer(65536);
     std::vector<uint8_t> bytes(65536);
     std::unique_ptr<FILE, decltype(&fclose)> output(fopen(payload.c_str(), "wb"), fclose);
-    if (!output) throw std::runtime_error("Cannot open download staging file");
+    if (!output) throw std::runtime_error("无法打开临时下载文件");
     uint64_t received = 0;
     while (!g_stop) {
       auto chunk = stream.ReadAsync(buffer, buffer.Capacity(), InputStreamOptions::Partial).get();
@@ -1024,53 +1024,53 @@ void download_game_url(std::string url, std::string name, std::string extension,
       auto reader = DataReader::FromBuffer(chunk);
       reader.ReadBytes(winrt::array_view<uint8_t>(bytes.data(), bytes.data() + count));
       if (fwrite(bytes.data(), 1, count, output.get()) != count)
-        throw std::runtime_error("Could not write download; check free storage");
+        throw std::runtime_error("无法写入下载文件，请检查剩余空间");
       received += count;
       g_url_received = received;
       if (expected && received > expected)
-        throw std::runtime_error("Download exceeded its advertised length");
+        throw std::runtime_error("下载内容超过声明的文件大小");
     }
     if (fclose(output.release()) != 0)
-      throw std::runtime_error("Could not finish writing download");
-    if (g_stop) throw std::runtime_error("Download cancelled");
+      throw std::runtime_error("无法完成下载文件的写入");
+    if (g_stop) throw std::runtime_error("下载已取消");
     if (received == 0 || (expected && received != expected))
-      throw std::runtime_error("Download ended before the full file arrived");
+      throw std::runtime_error("下载提前结束，文件不完整");
 
     std::string install_source = payload;
     if (zip) {
-      set_phase("Extracting");
+      set_phase("正在解压");
       install_source = stage + "\\" + name;
       if (!CreateDirectoryA(install_source.c_str(), nullptr))
-        throw std::runtime_error("Cannot create extraction folder");
+        throw std::runtime_error("无法创建解压目录");
       std::string note;
       if (!extract_zip(payload, install_source, &note, true))
-        throw std::runtime_error("Download extraction failed: " + note);
+        throw std::runtime_error("下载内容解压失败：" + note);
       std::vector<std::string> exes;
       std::string exe;
       scan_game_exes(install_source, name, &exes, &exe);
       if (exe.empty()) {
         char image[1024] = {};
         if (!trt_iso_find_image_in_dir(install_source.c_str(), image, sizeof(image)))
-          throw std::runtime_error("Archive contains no game executable or disc image");
+          throw std::runtime_error("压缩包中没有游戏程序或光盘映像");
       }
     } else {
       trt_iso* image = trt_iso_open(payload.c_str());
-      if (!image) throw std::runtime_error("Download is not a readable disc image");
+      if (!image) throw std::runtime_error("下载的光盘映像无法读取");
       trt_iso_close(image);
     }
-    if (g_stop) throw std::runtime_error("Download cancelled");
+    if (g_stop) throw std::runtime_error("下载已取消");
     // Windows rename fails if the destination already exists, including when
     // an upload installed the same game while the download was in progress.
     if (rename(install_source.c_str(), destination.c_str()) != 0)
-      throw std::runtime_error("Cannot install game; the destination may already exist");
+      throw std::runtime_error("无法安装游戏，目标可能已存在");
   } catch (const std::exception& e) {
     error = e.what();
   } catch (const winrt::hresult_error& e) {
     char code[24];
     snprintf(code, sizeof(code), "0x%08x", static_cast<unsigned>(e.code().value));
-    error = std::string("Xbox download error ") + code;
+    error = std::string("Xbox 下载错误 ") + code;
   } catch (...) {
-    error = "Xbox download failed";
+    error = "Xbox 下载失败";
   }
   if (!stage.empty()) remove_tree(stage);
   finish_url_download(name, error);
@@ -1349,9 +1349,9 @@ std::string update_status_json() {
 // Device Portal install steps.
 std::string update_page_html() {
   std::string h = R"HTML(<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tiramisu Update</title>
+<title>Tiramisu 更新</title>
 <style>
 )HTML" TRT_WEB_STYLE R"HTML(
 body { width: min(620px, 100% - 36px); padding-block: 36px; }
@@ -1365,47 +1365,47 @@ a.btn.ghost { background: var(--raised); color: var(--ink); border-color: var(--
 ol { margin: 8px 0 0; padding-left: 22px; }
 .dim { font-size: 14px; } .err { color: var(--danger); }
 </style></head><body>
-<p><a href="/">← Console companion</a></p>
-<h1>Software update</h1>
-<p class="sub">Installed: <b id="cur">?</b> &middot; Latest: <b id="lat">?</b></p>
-<div class="card" id="main"><p>Checking update status&hellip;</p></div>
-<div class="card"><b>How to install</b>
+<p><a href="/">← 主机助手</a></p>
+<h1>软件更新</h1>
+<p class="sub">已安装版本： <b id="cur">?</b> &middot; 最新版本： <b id="lat">?</b></p>
+<div class="card" id="main"><p>正在检查更新状态…</p></div>
+<div class="card"><b>安装方法</b>
 <ol>
-<li>Download the update package (and the certificate, if shown) to this phone.</li>
-<li>Open the Xbox Device Portal: <a id="portal" href="#">this console's portal page</a> and sign in.</li>
-<li>Go to <b>Apps</b>, choose <b>Install app</b>, and pick the .msix file you downloaded.</li>
-<li>If the portal asks for a certificate, pick the .cer file too, then press <b>Install</b>.</li>
-<li>Done &mdash; your games, saves and settings carry over.</li>
+<li>将更新包下载到手机，如有证书也请一起下载。</li>
+<li>打开 Xbox 设备门户：<a id="portal" href="#">本机设备门户</a>并登录。</li>
+<li>进入<b>应用</b>，选择<b>安装应用</b>，选取下载的 .msix 文件。</li>
+<li>若提示需要证书，请一并选择 .cer 文件，然后点击<b>安装</b>。</li>
+<li>安装完成后请检查游戏、存档和设置。</li>
 </ol></div>
-<p class="dim">The certificate is only needed the first time you install Tiramisu this way. If the portal does not ask for it, skip it.</p>
+<p class="dim">请使用与安装包配套的证书。若设备门户未要求提供证书，可跳过此步。更新前请备份存档。</p>
 <script>
 document.getElementById('portal').href = 'https://' + location.hostname + ':11443/';
 var main = document.getElementById('main');
 function mb(n){ return (n/1048576).toFixed(1) + ' MB'; }
 function render(s){
   document.getElementById('cur').textContent = s.current || '?';
-  document.getElementById('lat').textContent = s.latest || 'none found yet';
+  document.getElementById('lat').textContent = s.latest || '尚未发现';
   var h = '';
   if (s.state === 'ready') {
-    h = '<p><b>Update ' + s.version + ' is on the console and ready.</b></p>'
-      + '<a class="btn" href="/update/package">Download ' + (s.package || 'the update package') + '</a>'
-      + (s.has_cert ? '<a class="btn ghost" href="/update/cert">Download the certificate (.cer)</a>' : '')
-      + '<p class="dim">Then follow the install steps below.</p>';
+    h = '<p><b>更新包 ' + s.version + ' 已在主机上准备就绪。</b></p>'
+      + '<a class="btn" href="/update/package">下载 ' + (s.package || '更新包') + '</a>'
+      + (s.has_cert ? '<a class="btn ghost" href="/update/cert">下载证书 (.cer)</a>' : '')
+      + '<p class="dim">请按下方步骤安装。</p>';
   } else if (s.state === 'downloading') {
     var pct = s.total > 0 ? Math.floor(100 * s.done / s.total) : 0;
-    h = '<p><b>Downloading update ' + s.version + ' on the console&hellip;</b></p>'
+    h = '<p><b>正在下载更新 ' + s.version + ' 到主机…</b></p>'
       + '<div class="bar"><div style="width:' + pct + '%"></div></div>'
-      + '<p class="dim">' + mb(s.done) + (s.total > 0 ? ' of ' + mb(s.total) : '') + ' &middot; ' + pct + '%</p>';
+      + '<p class="dim">' + mb(s.done) + (s.total > 0 ?  ' / ' + mb(s.total) : '') + ' &middot; ' + pct + '%</p>';
   } else if (s.state === 'error') {
-    h = '<p class="err"><b>Download failed:</b> ' + (s.error || 'unknown error') + '</p>' + dlBtn(s);
+    h = '<p class="err"><b>下载失败：</b> ' + (s.error || '未知错误') + '</p>' + dlBtn(s);
   } else {
     h = dlBtn(s);
   }
   main.innerHTML = h;
 }
 function dlBtn(s){
-  if (s.newer) return '<p>A new version is available.</p><button onclick="startDl()">Download update on this console</button>';
-  return '<p>No newer version found yet. If Tiramisu just started, give the update check a few seconds and reopen this page.</p>';
+  if (s.newer) return '<p>发现新版本。</p><button onclick="startDl()">下载更新到本机</button>';
+  return '<p>尚未发现新版本。若刚启动 Tiramisu，请等待几秒后重新打开此页。</p>';
 }
 function startDl(){
   fetch('/api/update/download', {method:'POST'}).then(function(){ poll(); });
@@ -2172,11 +2172,11 @@ bool stream_send_chunk(sock_t s, const std::string& data) {
 // play with audio (OBS browser sources allow it) and falls back to muted
 // with a click-to-unmute hint in a plain browser.
 const char* stream_viewer_page() {
-  return R"HTML(<!doctype html><html><head><meta charset="utf-8">
-<title>Tiramisu live stream</title>
+  return R"HTML(<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>Tiramisu 实时串流</title>
 <style>html,body{margin:0;height:100%;background:#000;color:#9a9a9a;font:14px system-ui,sans-serif}video{width:100%;height:100%;background:#000}#msg{position:fixed;left:10px;bottom:10px}</style>
 </head><body>
-<video id="v" autoplay playsinline></video><div id="msg">connecting...</div>
+<video id="v" autoplay playsinline></video><div id="msg">正在连接…</div>
 <script>
 (function(){
   var v=document.getElementById('v');
@@ -2202,10 +2202,10 @@ const char* stream_viewer_page() {
     return false;
   }
   function connect(){
-    if(!window.MediaSource){msg.textContent='This browser has no Media Source Extensions.';return;}
+    if(!window.MediaSource){msg.textContent='此浏览器不支持媒体源扩展。';return;}
     fetch('/api/stream').then(function(r){
       if(!r.ok)return r.text().then(function(t){throw new Error(t||('HTTP '+r.status));});
-      msg.textContent='waiting for video...';
+      msg.textContent='正在等待视频…';
       var rd=r.body.getReader();
       var init=new Uint8Array(0);
       var ms=null,sb=null,sba=null,queue=null,queueA=null,busy=false,busyA=false;
@@ -2215,11 +2215,11 @@ const char* stream_viewer_page() {
       function pump(){
         if(sb&&!busy&&queue&&queue.length){
           busy=true;var buf=queue;queue=new Uint8Array(0);
-          try{sb.appendBuffer(buf);}catch(e){busy=false;msg.textContent='buffer error: '+e.message;}
+          try{sb.appendBuffer(buf);}catch(e){busy=false;msg.textContent='视频缓冲错误：'+e.message;}
         }
         if(sba&&!busyA&&queueA&&queueA.length){
           busyA=true;var bufA=queueA;queueA=new Uint8Array(0);
-          try{sba.appendBuffer(bufA);}catch(e){busyA=false;msg.textContent='audio buffer error: '+e.message;}
+          try{sba.appendBuffer(bufA);}catch(e){busyA=false;msg.textContent='音频缓冲错误：'+e.message;}
         }
       }
       function trim(){
@@ -2232,7 +2232,7 @@ const char* stream_viewer_page() {
       function readLoop(){
         return rd.read().then(function(res){
           if(res.done){
-            msg.textContent='stream ended, reconnecting...';
+            msg.textContent='串流已结束，正在重新连接…';
             try{ms.endOfStream();}catch(e){}
             setTimeout(connect,1000);
             return;
@@ -2245,7 +2245,7 @@ const char* stream_viewer_page() {
       }
       function findCodec(){
         return rd.read().then(function(res){
-          if(res.done)throw new Error('stream ended before the init segment');
+          if(res.done)throw new Error('串流在收到初始化数据前结束');
           var merged=new Uint8Array(init.length+res.value.length);
           merged.set(init);merged.set(res.value,init.length);init=merged;
           var codec=codecFromInit(init);
@@ -2259,10 +2259,10 @@ const char* stream_viewer_page() {
         v.src=URL.createObjectURL(ms);
         ms.addEventListener('sourceopen',function(){
           try{sb=ms.addSourceBuffer('video/mp4; codecs="'+codec+'"');}
-          catch(e){msg.textContent='this browser cannot play '+codec;return;}
+          catch(e){msg.textContent='此浏览器无法播放 '+codec;return;}
           if(found.audio){
             try{sba=ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');}
-            catch(e){msg.textContent='this browser cannot play mp4a.40.2';return;}
+            catch(e){msg.textContent='此浏览器无法播放 mp4a.40.2';return;}
             sba.addEventListener('updateend',function(){busyA=false;pump();});
           }
           msg.textContent='';
@@ -2275,7 +2275,7 @@ const char* stream_viewer_page() {
           // and let a click unmute, so the video always plays.
           v.muted=false;
           var pr=v.play&&v.play();
-          if(pr&&pr.catch){pr.catch(function(){v.muted=true;v.play();msg.textContent='click the video for sound';});}
+          if(pr&&pr.catch){pr.catch(function(){v.muted=true;v.play();msg.textContent='点击视频开启声音';});}
           v.addEventListener('click',function(){v.muted=false;msg.textContent='';});
           readLoop().catch(function(e){msg.textContent=e.message;});
         });
@@ -2297,7 +2297,7 @@ void serve_live_stream(sock_t s) {
   record_core& core = record_shared();
   if (!settings_get().record_enabled) {
     respond(s, "503 Service Unavailable", "text/plain",
-            "live streaming is disabled in settings");
+            "设置中已关闭实时串流");
     return;
   }
 
@@ -2312,7 +2312,7 @@ void serve_live_stream(sock_t s) {
   std::string start_error;
   if (!record_running() && !record_start(&start_error)) {
     respond(s, "503 Service Unavailable", "text/plain",
-            start_error.empty() ? "the H.264 encoder is unavailable" : start_error);
+            start_error.empty() ? "H.264 编码器不可用" : start_error);
     return;
   }
 
@@ -2331,7 +2331,7 @@ void serve_live_stream(sock_t s) {
     core.unsubscribe(id);
     const std::string err = core.error();
     respond(s, "503 Service Unavailable", "text/plain",
-            err.empty() ? "the encoder produced no video within 5 seconds" : err);
+            err.empty() ? "编码器在 5 秒内未输出视频" : err);
     stop_if_idle();
     return;
   }
@@ -2695,7 +2695,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
     set_upload_label("");
     {
       std::lock_guard<std::mutex> lk(g_mu);
-      g.last_upload = game + " (uploaded)";
+      g.last_upload = game + "（已上传）";
       g.last_error.clear();
       g.rescan_requested = true;
       g.rescan_game = game;
@@ -2768,7 +2768,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       std::lock_guard<std::mutex> lock(g_mu);
       g.last_error.clear();
       g.last_upload.clear();
-      g_url_phase = "Connecting";
+      g_url_phase = "正在连接";
     }
     try {
       std::thread(download_game_url, url, name, extension, g_incoming,
@@ -2934,7 +2934,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
     std::string err;
     if (!steam_client_search_store(q, &items, &err)) {
       const std::string body = "{\"ok\":false,\"error\":\"" +
-                               json_escape(err.empty() ? "Steam Store search failed" : err) +
+                               json_escape(err.empty() ? "Steam 商店搜索失败" : err) +
                                "\",\"items\":[]}";
       respond(s, "502 Bad Gateway", "application/json", body);
       return false;
@@ -3995,7 +3995,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       } else if (found.kind == "folder") {
         inst_ok = mod_mgr_install_dir(g_local_state_dir, gdir, name, mod_name, found.path, &note);
       } else {
-        note = "only .zip or folder USB items can be installed as mods";
+        note = "USB 设备上仅 ZIP 和文件夹可安装为模组";
       }
       mod_game_state st;
       mod_mgr_load_state(g_local_state_dir, gdir, name, &st);
@@ -4093,7 +4093,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
     const bool is_batch = (query_param(query, "batch") == "1");
     {
       std::lock_guard<std::mutex> lk(g_mu);
-      g.last_upload = game + " (" + std::to_string(files) + " files)";
+      g.last_upload = game + " (" + std::to_string(files) + " 个文件)";
       g.last_error.clear();
       if (!is_batch) {
         g.rescan_requested = true;
@@ -4358,7 +4358,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       } else {
         {
           std::lock_guard<std::mutex> lk(g_mu);
-          g.last_error = "zip extract failed: " + note;
+          g.last_error = "ZIP 解压失败：" + note;
         }
         respond(s, "500 Server Error", "text/plain", "extract failed: " + note);
       }
@@ -4491,7 +4491,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       remove(tmp.c_str());
       {
         std::lock_guard<std::mutex> lk(g_mu);
-        g.last_error = "upload incomplete";
+        g.last_error = "上传未完成";
       }
       respond(s, "500 Server Error", "text/plain", "incomplete");
       g_upload_total = 0;
@@ -4531,7 +4531,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       } else {
         {
           std::lock_guard<std::mutex> lk(g_mu);
-          g.last_error = "zip extract failed: " + note;
+          g.last_error = "ZIP 解压失败：" + note;
         }
         respond(s, "500 Server Error", "text/plain", "extract failed");
       }
@@ -4539,7 +4539,7 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       remove(tmp.c_str());
       {
         std::lock_guard<std::mutex> lk(g_mu);
-        g.last_error = "use .zip or folder upload (/api/upload-file)";
+        g.last_error = "请上传 ZIP 或文件夹 (/api/upload-file)";
       }
       respond(s, "400 Bad Request", "text/plain",
               "drop a game folder or upload a .zip");
@@ -5210,9 +5210,9 @@ std::string webxfer_status_line() {
     return g_url_phase + " · " + std::to_string(g_url_received.load() / 1048576) +
            " MB  |  " + g.url;
   }
-  if (!g.last_error.empty()) return "xfer ERR: " + g.last_error + "  |  " + g.url;
-  if (!g.last_upload.empty()) return "xfer: " + g.last_upload + "  |  " + g.url;
-  return g.running ? ("LAN Dashboard: " + g.url) : "transfer: offline";
+  if (!g.last_error.empty()) return "传输错误：" + g.last_error + "  |  " + g.url;
+  if (!g.last_upload.empty()) return "传输：" + g.last_upload + "  |  " + g.url;
+  return g.running ? ("局域网管理页：" + g.url) : "传输服务离线";
 }
 
 void webxfer_upload_progress(uint64_t* out_done, uint64_t* out_total,

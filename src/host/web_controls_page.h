@@ -2,9 +2,9 @@
 #include "web_dashboard_style.h"
 // The TV remains the display. This page acts as an input device for Tiramisu.
 static constexpr char k_controls_page[] = R"HTML(
-<!doctype html><html lang="en"><meta charset="utf-8">
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tiramisu Controls</title>
+<title>Tiramisu 远程控制</title>
 <style>
 )HTML" TRT_WEB_STYLE R"HTML(
 main { width: min(100% - 36px, 640px); margin: clamp(27px, 8vh, 80px) auto; }
@@ -23,14 +23,14 @@ button:hover { filter: brightness(1.12); }
   border: 1px solid var(--line); border-radius: var(--radius); display: grid; place-items: center;
   text-align: center; padding: 24px; touch-action: none; color: var(--muted); }
 </style>
-<main><a class="back" href="/">← Console companion</a><h1>Keyboard and mouse</h1>
-<p>Watch the Xbox screen while you play. Enter the code shown on Tiramisu’s Home or Setup screen.</p>
-<form id="pair"><label for="pin">Pairing code</label><div class="pair-actions"><input id="pin" inputmode="numeric"
-maxlength="8" required pattern="[0-9]{8}" autocomplete="off"> <button>Pair</button></div></form>
+<main><a class="back" href="/">← 主机助手</a><h1>键盘和鼠标</h1>
+<p>游戏画面显示在 Xbox 上。请输入 Tiramisu 主页或设置页显示的配对码。</p>
+<form id="pair"><label for="pin">配对码</label><div class="pair-actions"><input id="pin" inputmode="numeric"
+maxlength="8" required pattern="[0-9]{8}" autocomplete="off"> <button>配对</button></div></form>
 <p id="status" role="status"></p>
-<div id="pad" tabindex="0" hidden>Click here to capture the mouse and keyboard.<br>
-Press Esc to free your mouse. You can also use this box as a trackpad.</div>
-<button id="disconnect" hidden>Disconnect</button>
+<div id="pad" tabindex="0" hidden>点击此处接管键盘和鼠标。<br>
+按 Esc 释放鼠标，也可以将此区域当作触控板。</div>
+<button id="disconnect" hidden>断开连接</button>
 </main>
 <script>
 const pair=document.querySelector('#pair'), pin=document.querySelector('#pin');
@@ -46,11 +46,11 @@ pair.onsubmit=async e=>{
   e.preventDefault();
   try {
     const res=await fetch('/api/controls/pair',{method:'POST',body:pin.value});
-    if(!res.ok){status.textContent=res.status===429?'Wait a minute before trying again.':'Check the code on the Xbox.';return;}
+    if(!res.ok){status.textContent=res.status===429?'请稍等一分钟再试。':'请核对 Xbox 上显示的配对码。';return;}
     token=(await res.text()).trim();pending=[];last=0;pin.value='';
     pair.hidden=true;pad.hidden=false;disconnect.hidden=false;
-    status.textContent='Paired. Click the box to start.';
-  } catch {status.textContent='Could not reach Tiramisu.';}
+    status.textContent='已配对，点击控制区开始操作。';
+  } catch {status.textContent='无法连接 Tiramisu。';}
 };
 pad.addEventListener('pointerdown',e=>{
   if(!token)return;
@@ -105,14 +105,14 @@ window.addEventListener('keyup',e=>{
 document.addEventListener('pointerlockchange',()=>{
   locked=document.pointerLockElement===pad;
   if(!locked){release();pad.blur();}
-  status.textContent=locked?'Mouse captured. Press Esc to release it.':'Paired. Click the box to capture input.';
+  status.textContent=locked?'已接管鼠标。按 Esc 释放。':'已配对。点击控制区接管输入。';
 });
 window.addEventListener('blur',()=>{if(token)release();});
 document.addEventListener('visibilitychange',()=>{if(token&&document.hidden)release();});
 disconnect.onclick=async()=>{
   const old=token;token='';if(locked)document.exitPointerLock();release();
   await fetch('/api/controls/leave',{method:'POST',headers:{Authorization:'Bearer '+old}}).catch(()=>{});
-  pair.hidden=false;pad.hidden=true;disconnect.hidden=true;status.textContent='Disconnected.';
+  pair.hidden=false;pad.hidden=true;disconnect.hidden=true;status.textContent='已断开连接。';
 };
 setInterval(async()=>{
   if(!token||busy)return;
@@ -124,10 +124,10 @@ setInterval(async()=>{
       headers:{Authorization:'Bearer '+token},body:outgoing.join('\n')});
     if(!res.ok){
       if(res.status===401){token='';pair.hidden=false;pad.hidden=true;disconnect.hidden=true;if(locked)document.exitPointerLock();}
-      status.textContent='Session lost. Pair again.';release();
+      status.textContent='会话已失效，请重新配对。';release();
     }
     last=performance.now();
-  } catch {status.textContent='Connection lost. Waiting for the Xbox.';release();}
+  } catch {status.textContent='连接已断开，正在等待 Xbox 响应。';release();}
   finally{busy=false;}
 },33);
 const qp=new URLSearchParams(location.search).get('pin');

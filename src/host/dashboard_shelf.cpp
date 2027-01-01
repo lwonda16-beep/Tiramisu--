@@ -10,6 +10,9 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
+#ifndef _WIN32
+#include <strings.h>
+#endif
 
 namespace longan {
 void dashboard_shelf::refresh_usb() {
@@ -23,7 +26,7 @@ void dashboard_shelf::refresh_usb() {
     if (!vol.fs.empty()) sum += " [" + vol.fs + "]";
     if (vol.free_bytes > 0) {
       char fb[32];
-      snprintf(fb, sizeof(fb), " · %.0f GB free",
+      snprintf(fb, sizeof(fb), " · 可用 %.0f GB",
                (double)vol.free_bytes / (1024.0 * 1024.0 * 1024.0));
       sum += fb;
     }
@@ -43,8 +46,8 @@ void dashboard_shelf::refresh_usb() {
         sz = sb;
       }
       const std::string kind_disp =
-          it.kind == "zip" ? "ZIP Archive"
-                           : (it.kind == "iso" ? "Disc Image" : "Game Folder");
+          it.kind == "zip" ? "ZIP 压缩包"
+                           : (it.kind == "iso" ? "光盘映像" : "游戏文件夹");
       usb_items.push_back({host_u82ws(it.id), host_u82ws(it.name), host_u82ws(db),
                            host_u82ws(kind_disp), host_u82ws(sz),
                            it.win32_readable, it.installed_internal});
@@ -83,7 +86,12 @@ void dashboard_shelf::refresh_badge(const std::string& state_dir, const game_ent
           if (!state.mods.empty()) {
             if (!mods_enabled)
               text = L"模组：已禁用";
-            else if (_stricmp(state.active_profile.c_str(), "vanilla") == 0 || !state.mods_enabled)
+            else if (!state.mods_enabled ||
+#ifdef _WIN32
+                     _stricmp(state.active_profile.c_str(), "vanilla") == 0)
+#else
+                     strcasecmp(state.active_profile.c_str(), "vanilla") == 0)
+#endif
               text = L"模组：原版";
             else
               text = L"模组：" + std::to_wstring(state.enabled_count()) + L"/" +
@@ -102,10 +110,39 @@ void dashboard_shelf::refresh_badge(const std::string& state_dir, const game_ent
 
 void dashboard_shelf::publish_verdict(const launch_verdict& verdict,
                                       const launch_verdict_history& history) {
-  ui_set_launch_verdict(
-      launch_verdict_label_of(verdict.state, history.ran_clean_before),
-      host_u82ws(launch_verdict_line(verdict, history.ran_clean_before)),
-      host_u82ws(launch_verdict_why(verdict, history)));
+  const auto label = launch_verdict_label_of(verdict.state, history.ran_clean_before);
+  std::wstring line = L"尚未检查";
+  std::wstring reason = L"首次启动后将记录兼容性结果。";
+  if (label == launch_verdict_label::supported) {
+    line = L"支持";
+    reason = L"此前曾在本机正常启动。";
+  } else if (label == launch_verdict_label::probably_supported) {
+    line = L"可能支持";
+    reason = L"未发现已知障碍，仍需启动验证。";
+  } else if (label == launch_verdict_label::not_supported) {
+    line = L"暂不支持";
+    reason = L"当前环境无法运行此游戏";
+    static constexpr std::pair<const char*, const wchar_t*> reasons[] = {
+        {"isn't a Windows program the console can run", L"程序格式不兼容"},
+        {"is missing game files it needs", L"缺少游戏文件"},
+        {"needs .NET, which this build can't run", L"当前版本不支持所需的 .NET"},
+        {"asks for graphics the console can't give it", L"图形能力不足"},
+        {"uses graphics the console can't draw yet", L"暂不支持此图形功能"},
+        {"can't get its picture onto the screen here", L"无法输出画面"},
+        {"uses anti-cheat the console can't run", L"反作弊组件不兼容"},
+        {"needs parts that are only stubbed in", L"所需功能尚未实现"},
+        {"needs a file that isn't here", L"缺少必需文件"},
+        {"uses copy protection the console can't run", L"不支持此复制保护机制"},
+        {"uses DirectPlay multiplayer, which isn't supported", L"不支持 DirectPlay 联机"},
+        {"the console can't run it as it is", L"当前环境无法运行此游戏"},
+    };
+    for (const auto& [key, text] : reasons)
+      if (verdict.reason == key) { reason = text; break; }
+    line += L" · " + reason;
+  }
+  if (label != launch_verdict_label::supported && history.same_game_failed)
+    reason += L" 上次启动时发生崩溃。";
+  ui_set_launch_verdict(label, std::move(line), std::move(reason));
 }
 
 // The badge is warn-only and must cost one small file read per selection, not

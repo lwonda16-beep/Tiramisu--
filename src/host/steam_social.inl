@@ -21,7 +21,7 @@ std::shared_ptr<cm_session> connect_steam_cm(
         hosts.push_back(u16to8(std::wstring(server.GetNamedString(L"endpoint").c_str())));
     }
   } catch (...) {}
-  error="No Steam CM WebSocket servers available";
+  error="没有可用的 Steam CM WebSocket 服务器";
   for (const auto& host : hosts) {
     if (cancelled()) return {};
     auto cm=std::make_shared<cm_session>();
@@ -33,7 +33,7 @@ std::shared_ptr<cm_session> connect_steam_cm(
     pb_writer logon;
     logon.write_uint32(1,65580);
     logon.write_uint32(5,1771);
-    logon.write_string(6,"english");
+    logon.write_string(6,"schinese");
     logon.write_uint32(7,16);
     logon.write_uint32(8,1);  // Persisted QR session, per the Steam logon schema.
     if (on_packet) logon.write_uint32(33,2);  // Modern Steam friends chat.
@@ -43,12 +43,12 @@ std::shared_ptr<cm_session> connect_steam_cm(
     logon.write_string(108,token);
     cm->steamid=id;
     if (!cm->send_proto(5514,{},logon)) {
-      error="Steam CM logon send failed";
+      error="Steam CM 登录请求发送失败";
       continue;
     }
     std::vector<uint8_t> body;
     if (!cm->recv_emsg(751,&body)) {
-      error="Steam CM logon timed out";
+      error="Steam CM 登录超时";
       continue;
     }
     uint64_t result=0, heartbeat=0;
@@ -64,7 +64,7 @@ std::shared_ptr<cm_session> connect_steam_cm(
       cm->heartbeat_seconds=int(std::clamp<uint64_t>(heartbeat ? heartbeat : 20,5,120));
       return cm;
     }
-    error="Steam CM rejected the session (code " + std::to_string(result) + ")";
+    error="Steam CM 拒绝了本次会话 (代码 " + std::to_string(result) + ")";
     if (result!=3 && result!=6 && result!=10 && result!=20) break;
   }
   return {};
@@ -115,7 +115,7 @@ struct steam_social_connection {
         if (recent_messages.size()>=128) recent_messages.pop_front();
         recent_messages.push_back(key);
       }
-      notify(id,"New Steam message");
+      notify(id,"收到新的 Steam 消息");
       return;
     }
     bool incremental=false;
@@ -161,7 +161,7 @@ struct steam_social_connection {
           if (friends.try_emplace(id,steam_social_friend{id}).second)
             request_personas.push_back(id);
         } else {
-          if (incremental && roster_loaded && state==2) notify(id,"Steam friend request");
+          if (incremental && roster_loaded && state==2) notify(id,"收到 Steam 好友申请");
           friends.erase(id);
         }
         continue;
@@ -172,7 +172,7 @@ struct steam_social_connection {
       if (!name.empty()) friend_info.name=std::move(name);
       if (has_state) friend_info.state=int(std::min<uint64_t>(state,7));
       if (has_game) friend_info.game=game.empty() && appid!=0 ?
-          "Steam App " + std::to_string(appid) : std::move(game);
+          "Steam 应用 " + std::to_string(appid) : std::move(game);
       if (has_state && state==0 && !has_game) friend_info.game.clear();
     }
     if (packet.emsg==767 && !incremental) roster_loaded=true;
@@ -202,7 +202,7 @@ void finish_steam_social(uint64_t generation, const std::string& status,
 }
 
 void run_steam_social(uint64_t generation, uint64_t id, std::string account, std::string token) {
-  std::string error="Steam friends disconnected. Reconnecting…";
+  std::string error="与 Steam 好友服务断开，正在重连…";
   uint64_t logon_result=0;
   auto cancelled=[generation] {
     std::lock_guard<std::mutex> lock(g_mu);
@@ -216,10 +216,10 @@ void run_steam_social(uint64_t generation, uint64_t id, std::string account, std
     if (cm && !cancelled()) {
       {
         std::lock_guard<std::mutex> lock(g_mu);
-        if (generation==g_account_generation) g_social.status="Connected to Steam";
+        if (generation==g_account_generation) g_social.status="已连接 Steam";
       }
       auto heartbeat=GetTickCount64()+uint64_t(cm->heartbeat_seconds)*1000;
-      error="Steam friends disconnected. Reconnecting…";
+      error="与 Steam 好友服务断开，正在重连…";
       while (!cancelled() && !cm->disconnected()) {
         if (!social.request_personas.empty()) {
           for (size_t start=0; start<social.request_personas.size(); start+=100) {
@@ -240,9 +240,9 @@ void run_steam_social(uint64_t generation, uint64_t id, std::string account, std
       }
     }
   } catch (...) {
-    error="Steam friends connection failed. Retrying…";
+    error="Steam 好友服务连接失败，正在重试…";
   }
   const bool denied = logon_result==5 || logon_result==15 || logon_result==42 || logon_result==65;
-  finish_steam_social(generation, denied ? "Steam rejected the saved session. Re-link with Steam Mobile."
+  finish_steam_social(generation, denied ? "已保存的 Steam 会话失效，请用 Steam 手机应用重新关联。"
                                          : error, denied);
 }

@@ -791,11 +791,11 @@ void merge_local_steam_installs(local_steam_index local_dirs, std::vector<steam_
     if (item.downloading) return;
     item.download_pct = item.installed ? 1.0f : 0.0f;
     if (item.installed)
-      item.status_text = "Ready to Play";
+      item.status_text = "可以开始游戏";
     else if (entry.install.state == steam_install_state::incomplete)
-      item.status_text = "Install incomplete. Select Install to retry.";
+      item.status_text = "安装未完成，请选择安装重试。";
     else
-      item.status_text = "Windows launch executable missing or invalid. Select Install to retry.";
+      item.status_text = "Windows 启动程序缺失或无效，请选择安装重试。";
   };
   std::vector<uint32_t> owned_ids;
   for (auto& it : *items) {
@@ -871,7 +871,7 @@ void fetch_remote_account_data(std::function<void()> on_library_updated) {
       ++g_library_revision;
       if (sid != 0 && refresh_tok.empty()) {
         g_acct.signed_in = false;
-        g_acct.status_line = "Steam session expired — press Y to sign in with QR";
+        g_acct.status_line = "Steam 会话已过期，按 Y 扫码登录";
       }
     });
     return;
@@ -1219,15 +1219,15 @@ void fetch_remote_account_data(std::function<void()> on_library_updated) {
     if (!owned_ok && !owned_err.empty()) {
       if (refresh_eresult == 5 || refresh_eresult == 15 || refresh_eresult == 17 ||
           refresh_eresult == 42 || owned_err.find("HTTP 401") != std::string::npos) {
-        g_acct.status_line = "Steam session expired — press Y to re-link with QR";
+        g_acct.status_line = "Steam 会话已过期，按 Y 重新扫码关联";
       } else {
-        g_acct.status_line = "Steam library sync failed (" + owned_err + ")";
+        g_acct.status_line = "Steam 游戏库同步失败 (" + owned_err + ")";
       }
     } else {
-      g_acct.status_line = "steam: signed in as " +
+      g_acct.status_line = "Steam 已登录：" +
                            (g_acct.persona.empty() ? g_acct.account_name
                                                    : g_acct.persona) +
-                           " (" + std::to_string(g_items.size()) + " titles)";
+                           " (" + std::to_string(g_items.size()) + " 款游戏)";
     }
   })) return;
   if (on_library_updated) on_library_updated();
@@ -1242,7 +1242,7 @@ void steam_client_init(const std::string& state_dir,
     g_state_dir = state_dir;
     g_games_dir = games_dir;
     g_acct = {};
-    g_acct.status_line = "press Y to sign in with Steam QR";
+    g_acct.status_line = "按 Y 扫码登录 Steam";
   }
 
   // Load persisted Steam account token if available
@@ -1309,13 +1309,13 @@ void steam_client_init(const std::string& state_dir,
         trt_steam_set_identity(std::to_string(g_acct.steamid64).c_str(),
                                g_acct.persona.empty() ? g_acct.account_name.c_str()
                                                       : g_acct.persona.c_str());
-        g_acct.status_line = "steam: signed in as " +
+        g_acct.status_line = "Steam 已登录：" +
                              (g_acct.persona.empty() ? std::to_string(g_acct.steamid64)
                                                      : g_acct.persona);
         do_refresh = true;
       } else if (g_acct.steamid64 != 0) {
         g_acct.signed_in = false;
-        g_acct.status_line = "Steam session expired — press Y to sign in with QR";
+        g_acct.status_line = "Steam 会话已过期，按 Y 扫码登录";
       }
     }
   }
@@ -1339,7 +1339,7 @@ void steam_client_sign_out() {
     g_refresh_token.clear();
     g_access_token.clear();
     g_acct = {};
-    g_acct.status_line = "steam: signed out — press Y to sign in";
+    g_acct.status_line = "已退出 Steam，按 Y 登录";
     g_items.clear();
     ++g_library_revision;
   }
@@ -1394,7 +1394,7 @@ void steam_client_tick_social() {
     if (g_social_generation != generation) g_social = {};
     g_social_generation = generation;
     g_social_running = true;
-    g_social.status = "Connecting to Steam friends…";
+    g_social.status = "正在连接 Steam 好友服务…";
   }
   try {
     std::thread(run_steam_social, generation, account_id,
@@ -1418,7 +1418,7 @@ void steam_client_refresh_remote(std::function<void()> on_library_updated) {
       std::lock_guard<std::mutex> lk(g_mu);
       signed_in = g_acct.signed_in && g_acct.steamid64 != 0 && !g_refresh_token.empty();
       if (!signed_in && !g_acct.busy)
-        g_acct.status_line = "Sign in with Steam QR (press Y) to load your library";
+        g_acct.status_line = "按 Y 扫码登录 Steam 以加载游戏库";
     }
     if (signed_in) {
       fetch_remote_account_data(cb);
@@ -1437,7 +1437,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
     generation = ++g_account_generation;
     g_acct.busy = true;
     g_acct.qr_url.clear();
-    g_acct.status_line = "steam: requesting QR login challenge…";
+    g_acct.status_line = "正在获取 Steam 登录二维码…";
   }
   std::thread([generation, cb = std::move(on_library_updated)]() {
     try {
@@ -1464,7 +1464,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
         log_line(("steam: BeginAuthSessionViaQR failed: " + err).c_str());
         std::lock_guard<std::mutex> lk(g_mu);
         if (generation != g_account_generation) return;
-        g_acct.status_line = "steam QR request failed: " + err;
+        g_acct.status_line = "Steam 二维码请求失败：" + err;
         g_acct.busy = false;
         return;
       }
@@ -1497,7 +1497,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
         log_line("steam: BeginAuthSessionViaQR returned incomplete protobuf");
         std::lock_guard<std::mutex> lk(g_mu);
         if (generation != g_account_generation) return;
-        g_acct.status_line = "steam QR decode error — press Y to retry";
+        g_acct.status_line = "Steam 二维码解析失败，按 Y 重试";
         g_acct.busy = false;
         return;
       }
@@ -1506,7 +1506,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
         std::lock_guard<std::mutex> lk(g_mu);
         if (generation != g_account_generation) return;
         g_acct.qr_url = challenge;
-        g_acct.status_line = "Scan QR with the Steam Mobile app to sign in";
+        g_acct.status_line = "请使用 Steam 手机应用扫码登录";
       }
 
       const DWORD poll_ms =
@@ -1531,7 +1531,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
             std::lock_guard<std::mutex> lk(g_mu);
             if (generation != g_account_generation) return;
             g_acct.qr_url.clear();
-            g_acct.status_line = "Steam QR poll failed (" + perr + ") — press Y to retry";
+            g_acct.status_line = "检查 Steam 扫码状态失败 (" + perr + ")，按 Y 重试";
             g_acct.busy = false;
             return;
           }
@@ -1544,9 +1544,9 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
           g_acct.qr_url.clear();
           g_acct.status_line =
               (per == 15)
-                  ? "Steam QR sign-in denied on mobile app — press Y to retry"
-                  : "Steam QR expired (eresult=" + std::to_string(per) +
-                        ") — press Y to generate a new code";
+                  ? "手机端已拒绝登录，按 Y 重试"
+                  : "Steam 二维码已过期 (eresult=" + std::to_string(per) +
+                        ")，按 Y 重新生成";
           g_acct.busy = false;
           return;
         }
@@ -1587,7 +1587,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
             std::lock_guard<std::mutex> lk(g_mu);
             if (generation != g_account_generation) return;
             g_acct.qr_url.clear();
-            g_acct.status_line = "Steam token missing SteamID — press Y to retry";
+            g_acct.status_line = "Steam 令牌缺少 SteamID，按 Y 重试";
             g_acct.busy = false;
             return;
           }
@@ -1614,7 +1614,7 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
             g_acct.persona = aname;
             g_acct.signed_in = true;
             g_acct.qr_url.clear();
-            g_acct.status_line = "Signed in — loading your Steam library…";
+            g_acct.status_line = "已登录，正在加载 Steam 游戏库…";
             save_credentials(g_state_dir, sid, aname, g_acct.persona, ref, acc);
           }
           fetch_remote_account_data(cb);
@@ -1627,18 +1627,18 @@ void steam_client_begin_qr(std::function<void()> on_library_updated) {
       std::lock_guard<std::mutex> lk(g_mu);
       if (generation != g_account_generation) return;
       g_acct.qr_url.clear();
-      g_acct.status_line = "Steam QR expired — press Y to generate a new code";
+      g_acct.status_line = "Steam 二维码已过期，按 Y 重新生成";
     } catch (winrt::hresult_error const& e) {
       std::lock_guard<std::mutex> lk(g_mu);
       if (generation != g_account_generation) return;
       g_acct.qr_url.clear();
-      g_acct.status_line = "steam auth error: " +
+      g_acct.status_line = "Steam 身份验证失败: " +
                            u16to8(std::wstring(e.message().c_str()));
     } catch (...) {
       std::lock_guard<std::mutex> lk(g_mu);
       if (generation != g_account_generation) return;
       g_acct.qr_url.clear();
-      g_acct.status_line = "steam auth error";
+      g_acct.status_line = "Steam 身份验证失败";
     }
     std::lock_guard<std::mutex> lk(g_mu);
     if (generation != g_account_generation) return;
@@ -1686,7 +1686,7 @@ bool steam_client_download_app(uint32_t app_id, std::function<void()> on_complet
     std::lock_guard<std::mutex> lock(g_mu);
     if (!app_id) return false;
     if (!g_acct.signed_in || g_refresh_token.empty()) {
-      g_acct.status_line = "Sign in with Steam QR (press Y) to install games";
+      g_acct.status_line = "按 Y 扫码登录 Steam 以安装游戏";
       return false;
     }
     if ((app_id == g_active_download && g_acct.steamid64 == g_active_download_account) ||
@@ -1697,7 +1697,7 @@ bool steam_client_download_app(uint32_t app_id, std::function<void()> on_complet
         [app_id](const auto& entry) { return entry.app_id == app_id; });
     if (item == g_items.end() || item->installed) return false;
     if (g_download_queue.size() >= k_max_queued_downloads) {
-      item->status_text = "Download queue full (32 max)";
+      item->status_text = "下载队列已满（最多 32 项）";
       ++g_library_revision;
       return false;
     }
@@ -1722,7 +1722,7 @@ bool steam_client_cancel_download(uint32_t app_id) {
   g_download_queue.erase(job);
   ++g_library_revision;
   for (auto& item : g_items)
-    if (item.app_id == app_id) item.status_text = "Download cancelled";
+    if (item.app_id == app_id) item.status_text = "已取消下载";
   return true;
 }
 
@@ -1762,23 +1762,23 @@ static void start_steam_download(steam_download_job job) {
     }
   }
   if (ref_tok.empty() || sid == 0 || steam_download_cancelled()) {
-    set_item_state(false, 0.0f, "Download cancelled or Steam signed out");
+    set_item_state(false, 0.0f, "已取消下载或已退出 Steam");
     finish_steam_download();
     return;
   }
   if (acct_name.empty()) {
-    set_item_state(false, 0.0f, "Steam account name missing — press Y to re-link QR");
+    set_item_state(false, 0.0f, "缺少 Steam 账户名，请按 Y 重新扫码关联");
     finish_steam_download();
     return;
   }
   if (title.empty()) title = "SteamApp_" + std::to_string(app_id);
 
-  set_item_state(true, 0.02f, "steam: connecting to CM servers…");
+  set_item_state(true, 0.02f, "正在连接 Steam CM 服务器…");
   try {
     std::thread([=]() {
     struct download_scope { ~download_scope() { finish_steam_download(); } } done;
     auto fail = [&](const std::string& msg) {
-      const auto status = steam_download_cancelled() ? std::string("Download cancelled") : msg;
+      const auto status = steam_download_cancelled() ? std::string("已取消下载") : msg;
       log_line(("steam_dl[" + std::to_string(app_id) + "]: " + status).c_str());
       set_item_state(false, 0.0f, status);
     };
@@ -1790,7 +1790,7 @@ static void start_steam_download(steam_download_job job) {
                                       steam_download_cancelled, {}, cm_err);
       if (!cm) return fail(cm_err);
 
-      set_item_state(true, 0.06f, "steam: fetching Windows depot list…");
+      set_item_state(true, 0.06f, "正在获取 Windows 内容库列表…");
 
       auto fetch_appinfo_once = [&](uint32_t info_app, uint64_t pics_token,
                                     pics_app_info_reply* out) {
@@ -1855,7 +1855,7 @@ static void start_steam_download(steam_download_job job) {
       appinfo.emplace(app_id, std::move(base_appinfo));
       trt_steam_app_content content;
       if (!trt_steam_parse_app_content(appinfo.at(app_id), &content))
-        return fail("no supported public Windows depots found in Steam appinfo");
+        return fail("Steam 应用信息中未找到受支持的公开 Windows 内容库");
       const auto& main_exe_rel = content.executable;
 
       steam_download_http depot_http;
@@ -1916,7 +1916,7 @@ static void start_steam_download(steam_download_job job) {
         depot_download_t download;
         download.id = depot_id;
         // 5) Depot decryption key (proves ownership!)
-        set_item_state(true, 0.10f, "steam: requesting depot license key…");
+        set_item_state(true, 0.10f, "正在请求 Steam 内容库许可…");
         {
           auto request_depot_key = [&](uint32_t key_app_id, uint32_t* out_eresult) -> bool {
             *out_eresult = 2;
@@ -2084,7 +2084,7 @@ static void start_steam_download(steam_download_job job) {
                   " size=" + std::to_string(depot.size) +
                   " main=" + main_exe_rel).c_str());
         // 7) Download + parse depot manifest
-        set_item_state(true, 0.14f, "steam: downloading manifest for depot " + std::to_string(depot_id));
+        set_item_state(true, 0.14f, "正在下载内容库清单 " + std::to_string(depot_id));
         std::vector<uint8_t> manifest_blob;
         std::string dl_err;
         for (size_t hi = 0; hi < cdn_hosts.size(); ++hi) {
@@ -2097,7 +2097,7 @@ static void start_steam_download(steam_download_job job) {
                    u16to8(uri_escape(u8to16(cdn_tokens[hi])));
           }
           if (depot_http.get(u8to16(url), &manifest_blob, &dl_err, steam_download_cancelled)) break;
-          if (steam_download_cancelled()) return fail("Download cancelled");
+          if (steam_download_cancelled()) return fail("已取消下载");
           log_line(("steam_dl[" + std::to_string(app_id) + "]: manifest CDN try " +
                     cdn_hosts[hi] + " -> " + dl_err).c_str());
         }
@@ -2115,7 +2115,7 @@ static void start_steam_download(steam_download_job job) {
 
         downloads.push_back(std::move(download));
       }
-      if (downloads.empty()) return fail("Steam did not grant a usable game depot");
+      if (downloads.empty()) return fail("Steam 未提供可用的游戏内容库");
 
       // Index Windows paths once across all manifests. Only the winning
       // version of an overlapping path is downloaded and written.
@@ -2147,12 +2147,12 @@ static void start_steam_download(steam_download_job job) {
       }
       if (!total_bytes) return fail("the combined depots contain no game files");
 
-      if (steam_download_cancelled()) return fail("Download cancelled");
+      if (steam_download_cancelled()) return fail("已取消下载");
       {
         ULARGE_INTEGER avail_bytes{}, total_disk{}, free_disk{};
         if (GetDiskFreeSpaceExA(games_dir.c_str(), &avail_bytes, &total_disk, &free_disk) &&
             avail_bytes.QuadPart < total_bytes) {
-          return fail("not enough free space on Xbox (need " +
+          return fail("Xbox 空间不足（需要 " +
                       format_bytes(total_bytes) + ", " +
                       format_bytes(avail_bytes.QuadPart) + " free)");
         }
@@ -2168,14 +2168,14 @@ static void start_steam_download(steam_download_job job) {
       };
       if (!can_install_at(install_dir)) {
         install_dir += " [" + std::to_string(app_id) + "]";
-        if (!can_install_at(install_dir)) return fail("Steam install directory already in use");
+        if (!can_install_at(install_dir)) return fail("Steam 安装目录已被占用");
       }
       ensure_dir_recursive(install_dir + "\\.tiramisu");
       const std::string pending_path = install_dir + kSteamInstallPending;
       std::ofstream pending_file(pending_path, std::ios::trunc);
       pending_file << app_id << '\n';
       pending_file.close();
-      if (!pending_file) return fail("could not mark Steam install in progress");
+      if (!pending_file) return fail("无法标记 Steam 安装进度");
 
       size_t preferred_cdn = 0;
       uint64_t done_bytes = 0;
@@ -2188,7 +2188,7 @@ static void start_steam_download(steam_download_job job) {
           fail("depot " + std::to_string(depot_id) + ": " + msg);
         };
         for (size_t file_idx = 0; file_idx < download.files.size(); ++file_idx) {
-          if (steam_download_cancelled()) return fail("Download cancelled");
+          if (steam_download_cancelled()) return fail("已取消下载");
           const auto& f = download.files[file_idx];
           const auto& owner = owners.at(trt_steam_depot_path_key(f.filename));
           if (owner.depot != depot_idx || owner.file != file_idx) continue;
@@ -2205,7 +2205,7 @@ static void start_steam_download(steam_download_job job) {
           FILE* fp = file.get();
 
           for (const auto& ck : f.chunks) {
-            if (steam_download_cancelled()) return fail("Download cancelled");
+            if (steam_download_cancelled()) return fail("已取消下载");
             char hex_sha[41];
             for (int i = 0; i < 20; ++i)
               snprintf(hex_sha + i * 2, 3, "%02x", ck.sha[i]);
@@ -2227,7 +2227,7 @@ static void start_steam_download(steam_download_job job) {
                 got = true;
                 break;
               }
-              if (steam_download_cancelled()) return fail("Download cancelled");
+              if (steam_download_cancelled()) return fail("已取消下载");
               if (off + 1 == nhosts) Sleep(250);
             }
             if (!got) {
@@ -2281,7 +2281,7 @@ static void start_steam_download(steam_download_job job) {
             if (now >= next_progress_update) {
               next_progress_update = now + std::chrono::milliseconds(100);
               const float pct = std::min(0.97f, 0.15f + 0.82f * (float(done_bytes) / total_bytes));
-              set_item_state(true, pct, "downloading " + title + ": " +
+              set_item_state(true, pct, "正在下载 " + title + ": " +
                              format_bytes(done_bytes) + " / " + format_bytes(total_bytes));
             }
           }
@@ -2289,10 +2289,10 @@ static void start_steam_download(steam_download_job job) {
         }
       }
 
-      if (steam_download_cancelled()) return fail("Download cancelled");
+      if (steam_download_cancelled()) return fail("已取消下载");
       // Synthesize before publishing the Steam install to the library.
       set_item_state(true, 0.98f,
-                     "synthesizing Xbox engine profile for " + title + "…");
+                     "正在生成 Xbox 引擎配置：" + title + "…");
       std::ofstream appid_file(install_dir + "\\steam_appid.txt", std::ios::trunc);
       appid_file << app_id << '\n';
       appid_file.close();
@@ -2302,11 +2302,11 @@ static void start_steam_download(steam_download_job job) {
       const char* hint_exe =
           main_exe_rel.empty() ? nullptr : main_exe_rel.c_str();
       if (!trt_synthesize_engine(install_dir.c_str(), hint_exe, &prof)) {
-        return fail("download contains no supported Windows game executable");
+        return fail("下载内容中不含支持的 Windows 游戏程序");
       }
       const auto installed_exe = owners.find(trt_steam_depot_path_key(prof.main_exe_rel));
       if (installed_exe == owners.end() || installed_exe->second.directory)
-        return fail("selected executable is missing from the combined Steam depots");
+        return fail("Steam 内容库中缺少所选可执行文件");
       const std::string tdir = install_dir + "\\.tiramisu";
       CreateDirectoryA(tdir.c_str(), nullptr);
       std::ofstream launch_file(install_dir + kSteamLaunchExe, std::ios::trunc);
@@ -2326,7 +2326,7 @@ static void start_steam_download(steam_download_job job) {
       }
       launch_file.close();
       if (!launch_file) {
-        return fail("could not save the Steam launch executable");
+        return fail("无法保存 Steam 启动程序");
       }
       trt_pc2xb_translate_file(prof.main_exe_abs.c_str(), (tdir + "\\xb").c_str());
       bool committed;
@@ -2338,19 +2338,19 @@ static void start_steam_download(steam_download_job job) {
         g_install_committed = committed;
         if (committed) ++g_install_revision;
       }
-      if (!committed) return fail("could not finalize the Steam install");
-      set_item_state(false, 1.0f, "Ready to Play", true, install_dir);
+      if (!committed) return fail("无法完成 Steam 安装");
+      set_item_state(false, 1.0f, "可以开始游戏", true, install_dir);
       if (on_complete) {
         try { on_complete(); } catch (...) { log_line("steam: library refresh callback failed"); }
       }
     } catch (winrt::hresult_error const& e) {
       fail(u16to8(std::wstring(e.message().c_str())));
     } catch (...) {
-      fail("unexpected error during Steam depot download");
+      fail("下载 Steam 内容库时发生意外错误");
     }
     }).detach();
   } catch (...) {
-    set_item_state(false, 0.0f, "Could not start Steam download");
+    set_item_state(false, 0.0f, "无法启动 Steam 下载");
     finish_steam_download();
   }
 }
@@ -2366,7 +2366,7 @@ static std::vector<steam_library_item> steam_items_locked() {
     if (item.app_id == g_active_download && !g_install_committed &&
         g_acct.steamid64 == g_active_download_account) {
       item.downloading = true;
-      if (g_cancel_download) item.status_text = "Cancelling download";
+      if (g_cancel_download) item.status_text = "正在取消下载";
     }
   }
   for (const auto& job : g_download_queue) {
@@ -2374,7 +2374,7 @@ static std::vector<steam_library_item> steam_items_locked() {
         [&job](const auto& entry) { return entry.app_id == job.app_id; });
     if (item != items.end()) {
       item->queued = true;
-      item->status_text = "Queued";
+      item->status_text = "已排队";
     }
   }
   return items;
@@ -2455,7 +2455,7 @@ bool steam_client_search_store(const std::string& query,
   const std::string escaped = u16to8(uri_escape(u8to16(trimmed)));
   std::string resp, http_err;
   if (!http_get_text("https://store.steampowered.com/api/storesearch/?term=" +
-                         escaped + "&l=english&cc=US",
+                         escaped + "&l=schinese&cc=US",
                      &resp, &http_err)) {
     if (err) *err = http_err;
     return false;
@@ -2464,7 +2464,7 @@ bool steam_client_search_store(const std::string& query,
   std::vector<steam_store_entry> parsed;
   std::string parse_err;
   if (!parse_store_search_json(resp, &parsed, &parse_err)) {
-    if (err) *err = parse_err.empty() ? "Steam store response error" : parse_err;
+    if (err) *err = parse_err.empty() ? "Steam 商店响应异常" : parse_err;
     return false;
   }
 
@@ -2476,7 +2476,7 @@ bool steam_client_search_store(const std::string& query,
     if (appid_val > 0 && appid_val <= UINT32_MAX) {
       std::string ad_resp, ad_err;
       if (http_get_text("https://store.steampowered.com/api/appdetails?appids=" +
-                            std::to_string(appid_val) + "&l=english&cc=US",
+                            std::to_string(appid_val) + "&l=schinese&cc=US",
                         &ad_resp, &ad_err)) {
         steam_store_entry single;
         if (parse_store_appdetails_json(ad_resp, (uint32_t)appid_val, &single)) {
@@ -2495,7 +2495,7 @@ bool steam_client_store_featured(int kind, std::vector<steam_store_item>& out,
   out.clear();
   err.clear();
   if (kind < 0 || kind > 2) {
-    err = "Invalid store category";
+    err = "商店分类无效";
     return false;
   }
 
@@ -2526,16 +2526,16 @@ bool steam_client_store_featured(int kind, std::vector<steam_store_item>& out,
 
   ensure_winrt_mta();
   std::string resp, http_err;
-  if (!http_get_text("https://store.steampowered.com/api/featuredcategories",
+  if (!http_get_text("https://store.steampowered.com/api/featuredcategories?l=schinese",
                      &resp, &http_err)) {
-    err = http_err.empty() ? "Steam store request failed" : http_err;
+    err = http_err.empty() ? "Steam 商店请求失败" : http_err;
     return false;
   }
 
   std::vector<steam_store_entry> parsed_kinds[3];
   std::string parse_err;
   if (!parse_store_featured_json(resp, parsed_kinds, &parse_err)) {
-    err = parse_err.empty() ? "Steam store response error" : parse_err;
+    err = parse_err.empty() ? "Steam 商店响应异常" : parse_err;
     return false;
   }
 
@@ -2554,7 +2554,7 @@ bool steam_client_app_details(uint32_t app_id, steam_store_item& out,
   out = {};
   err.clear();
   if (app_id == 0) {
-    err = "Invalid AppID";
+    err = "应用 ID 无效";
     return false;
   }
 
@@ -2576,13 +2576,13 @@ bool steam_client_app_details(uint32_t app_id, steam_store_item& out,
     ensure_winrt_mta();
     std::string ad_resp, ad_err;
     if (!http_get_text("https://store.steampowered.com/api/appdetails?appids=" +
-                           std::to_string(app_id) + "&l=english&cc=US",
+                           std::to_string(app_id) + "&l=schinese&cc=US",
                        &ad_resp, &ad_err)) {
-      err = ad_err.empty() ? "Steam appdetails request failed" : ad_err;
+      err = ad_err.empty() ? "Steam 应用详情请求失败" : ad_err;
       return false;
     }
     if (!parse_store_appdetails_json(ad_resp, app_id, &entry)) {
-      err = "Steam appdetails unavailable";
+      err = "无法获取 Steam 应用详情";
       return false;
     }
     std::lock_guard<std::mutex> lk(s_ad_mu);

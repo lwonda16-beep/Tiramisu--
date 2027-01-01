@@ -29,6 +29,8 @@ jobs:
           mkdir -p ~/.local/bin
           ln -sf /usr/lib/llvm-19/bin/clang ~/.local/bin/clang-19
           ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
+          ln -sf /usr/lib/llvm-19/bin/clang ~/.local/bin/clang-cl
+          ln -sf /usr/lib/llvm-19/bin/llvm-ar ~/.local/bin/llvm-lib
           echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v4
@@ -55,7 +57,9 @@ jobs:
           key: mono-x64-${{ hashFiles('third_party/mono-uwp/**','tools/uwp/**') }}
       - name: 编译 Mono 运行库
         run: |
-          ls ~/.cache/uwp-crossbuild/xwin/sdk/include
+          clang-cl --version
+          ls ~/.cache/uwp-crossbuild/xwin/{sdk/include,crt/lib,sdk/lib/um}
+          ls ~/.cache/uwp-crossbuild/xwin/sdk/include/cppwinrt/winrt/ | head
           third_party/mono-uwp/build-mono-uwp.sh
       - uses: actions/cache/save@v4
         if: steps.mono.outputs.cache-hit != 'true'
