@@ -223,15 +223,24 @@ Mods load at launch (manage in Tools → Mods or the dashboard Mod Manager). The
 
 ## 🔨 Build from source (Linux)
 
+Step-by-step setup, including every external dependency, is in
+[docs/build-from-source.md](docs/build-from-source.md).
+
 ```sh
-third_party/build-fna-stack.sh   # FNA + FNA3D + FAudio + mono-bridges (fresh worktrees)
+third_party/build-fna-stack.sh   # vendored FNA/FNA3D/FAudio sources + bridges
 tools/build-test.sh              # full offline gate: real PE guests executed
 tools/build-host.sh              # UWP host cross-build (clang-cl + lld-link)
 tools/release.sh                 # BOTH packages: Tiramisu.msix + dev.cer,
                                  # Tiramisu-EdgeSpoof.msix + edge-dev.cer
 ```
 
-Needs LLVM 19 (`clang-cl`, `lld-link`), xwin splat, `makemsix`, `osslsigncode`, Python + Pillow. The gate is the contract: a failure is a red gate, never a skipped test. Default branch is **`master`**.
+Prerequisites: LLVM 19 (`clang-cl`, `lld-link`), the external `uwp-crossbuild`
+wrapper (`../gow-uwp/ref/uwp-crossbuild` or `$UWP_CROSSBUILD`), the xwin Windows
+SDK cache at `~/.cache/uwp-crossbuild/xwin`, Mono 6.8 + `mcs`/`monodis`,
+`makemsix`, `osslsigncode`, CMake + SDL2, Vulkan headers + the Lavapipe
+runtime, and Python + Pillow.
+The gate is the contract: a failure is a red gate, never a skipped test.
+Default branch is **`master`**.
 
 ## 🔒 Telemetry & privacy
 

@@ -18,8 +18,12 @@ every doc fix helps. Here's how to contribute effectively.
 git clone https://github.com/<org>/tiramisu.git
 cd tiramisu
 
-# Prereqs: LLVM 19 (clang-cl, lld-link), xwin splat, makemsix, osslsigncode
-# See README.md "Build" section for full list.
+# Full prerequisite checklist + step-by-step setup:
+# docs/build-from-source.md
+# Highlights: LLVM 19 (clang-cl, lld-link), the external uwp-crossbuild
+# wrapper (../gow-uwp/ref/uwp-crossbuild or $UWP_CROSSBUILD), the xwin SDK
+# at ~/.cache/uwp-crossbuild/xwin, Mono 6.8 + mcs/monodis, makemsix,
+# osslsigncode, CMake + SDL2, Vulkan headers + Lavapipe, Python + Pillow.
 
 # Run the offline gate (must pass before any PR)
 tools/build-test.sh
@@ -68,6 +72,9 @@ tools/build-host.sh
 - Add DRM/anti-cheat bypasses (contract rule, always).
 - Commit game binaries (gitignored, and legally problematic).
 - Commit secrets (`.env`, tokens, certs).
+- Commit runtime diagnostics (`diag-*.txt`, gate/build logs, `tests/out/`).
+  The FNA harness writes `diag-*.txt` markers into its working directory;
+  they are gitignored and never source.
 - Modify the sibling lane's files without coordination (see below).
 
 ## Lane discipline

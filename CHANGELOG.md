@@ -76,6 +76,15 @@
   detection, .NET 8 runtimeconfig-only detection, hostfxr/coreclr folder
   detection, and native-title non-detection; Xbox hardware launch of
   Stardew Valley 1.6+ remains unverified.
+- **Docs:** added `docs/build-from-source.md` with the complete Linux
+  prerequisite checklist and build order — LLVM 19, the external
+  `uwp-crossbuild` wrapper, the xwin SDK cache, Mono 6.8 + `mcs`/`monodis`,
+  `makemsix`, `osslsigncode`, CMake + SDL2, Vulkan headers + Lavapipe, and
+  Python + Pillow.
+  The README, CONTRIBUTING, and maintainer handbook now link it, and
+  `tools/build-test.sh` runs `tests/py_tools/test_build_docs.py` so the guide
+  cannot drift. Removed three empty root `diag-*.txt` runtime markers and
+  gitignored future ones.
 
 ## [0.2.5.12] — Cuphead rendering and input
 

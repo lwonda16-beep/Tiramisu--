@@ -33,6 +33,12 @@ python3 tools/gen_tfx_fg_embedded.py --check
 clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie   tests/test_tfx_fg_dxbc.cpp -o "$out/test_tfx_fg_dxbc"
 "$out/test_tfx_fg_dxbc"
 
+# --- 0b. Build docs keep every external prerequisite + entry point link ----
+# docs/build-from-source.md is the contributor's setup contract; README and
+# CONTRIBUTING must keep pointing at it. Also rejects committed root
+# diag-*.txt runtime markers. Offline, deterministic, no build.
+python3 tests/py_tools/test_build_docs.py
+
 # --- 0. Precompile src/trt/*.cpp + miniz_tinfl.c in parallel into libtrt.a ---
 objdir="$out/trt_objs"
 mkdir -p "$objdir"
