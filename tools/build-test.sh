@@ -155,6 +155,15 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   -o "$out/test_x86_exec"
 "$out/test_x86_exec"
 
+# --- 3c-bis. clean-room x86-32 decoder gate: the measured PE32 opcodes
+#         (0x10 ADC r/m8,r8, 0x22 AND r8,r/m8) plus their immediate/group
+#         siblings, the 0F integer ops, and SSE scalar conversions must
+#         compute with correct CF/ZF/SF/OF/PF. ---
+clang++ -std=c++17 -O2 -Wall -Wextra -Werror -no-pie -I src/trt \
+  tests/test_x86_32.cpp src/trt/x86_32.cpp \
+  -o "$out/test_x86_32"
+"$out/test_x86_32"
+
 # --- 4. input bridge test (user32 surface the guests consume) ---
 clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_input.cpp "$out/libtrt.a" \

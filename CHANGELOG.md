@@ -2,6 +2,15 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **PE32 x86-32 interpreter coverage:** added the measured PE32 ALU opcodes
+  (`0x10` ADC r/m8,r8 and `0x22` AND r8,r/m8) plus their immediate/group
+  siblings (`0x04/0x0c/...`, `0x80`, `0xa8`, `0xf6`, `0xfe`, `0xc0`), the
+  `0F` CMOVcc/CMPXCHG/XADD/IMUL forms, SSE scalar moves/arithmetic and
+  conversions, and an x87 scalar stack. ALU flags (CF/OF/ZF/SF/PF) are now
+  computed at the instruction's 8/16/32-bit width. Offline
+  `tests/test_x86_32.cpp` (build-test §3c-bis) checks the encoded
+  instructions, flags, SSE lanes and x87 results. Offline only: the
+  Geometry Dash DLLs and Xbox hardware were not re-measured.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`

@@ -159,6 +159,32 @@ void set_incdec_flags(trt_x86_ctx* c, u32 before, u32 r, unsigned w, bool dec) {
   c->eflags = (c->eflags & ~CF) | cf;
 }
 
+// One group-1 ALU operation, truncated to 'w' bits with flags set the way the
+// opcode map defines them: kind 0 add, 1 or, 2 adc, 3 sbb, 4 and, 5 sub,
+// 6 xor, 7 cmp (cmp never writes its result). Shared by the 8/16/32-bit
+// immediate and r/m forms so every width gets identical flag behavior.
+u32 alu_op(decoder& d, unsigned kind, u32 a, u32 b, u32 cin, unsigned w) {
+  const u32 m = width_mask(w);
+  a &= m;
+  b &= m;
+  u32 r = 0;
+  switch (kind) {
+    case 0: r = a + b; set_add_flags_w(d.c, a, b, 0, r, w); break;
+    case 1: r = a | b; set_logic_flags_w(d.c, r, w); break;
+    case 2: r = a + b + cin; set_add_flags_w(d.c, a, b, cin, r, w); break;
+    case 3: r = a - b - cin; set_sub_flags_w(d.c, a, b, cin, r, w); break;
+    case 4: r = a & b; set_logic_flags_w(d.c, r, w); break;
+    case 5: r = a - b; set_sub_flags_w(d.c, a, b, 0, r, w); break;
+    case 6: r = a ^ b; set_logic_flags_w(d.c, r, w); break;
+    default: r = a - b; set_sub_flags_w(d.c, a, b, 0, r, w); break;  // cmp
+  }
+  return r & m;
+}
+
+u32 get_reg_op(decoder& d, int i) {
+  return d.ops16 ? (d.c->r[i] & 0xffffu) : d.c->r[i];
+}
+
 u8 get_reg8(trt_x86_ctx* c, int i) {
   const u8* p = (const u8*)&c->r[i & 3];
   return (i & 4) ? p[1] : p[0];
@@ -226,6 +252,367 @@ bool jcc(int cond, u32 flags) {
   }
 }
 
+// ---- SSE helpers (clean-room, scalar + packed) ----
+// XMM state is four 32-bit lanes per register; doubles are read/written by
+// memcpy so the 4-byte-aligned array is never dereferenced as double.
+double f32_lane(const u32* reg, int i) {
+  float f;
+  memcpy(&f, (const u8*)reg + i * 4, 4);
+  return (double)f;
+}
+double f64_lane(const u32* reg, int i) {
+  double d;
+  memcpy(&d, (const u8*)reg + i * 8, 8);
+  return d;
+}
+void st_f32_lane(u32* reg, int i, double v) {
+  float f = (float)v;
+  memcpy((u8*)reg + i * 4, &f, 4);
+}
+void st_f64_lane(u32* reg, int i, double v) {
+  memcpy((u8*)reg + i * 8, &v, 8);
+}
+
+// Newton iteration keeps SSE out of libm: linking libtrt.a must not drag in
+// -lm for every unrelated test.
+double sse_sqrt(double x) {
+  if (!(x > 0.0)) return x;  // 0 stays 0, negatives yield the input (QNaN-ish)
+  double r = x > 1.0 ? x : 1.0;
+  for (int i = 0; i < 40; ++i) r = 0.5 * (r + x / r);
+  return r;
+}
+
+// Load/store n bytes of an XMM register or m8/m32/m64/m128 operand.
+void sse_load(decoder& d, const modrm_t& m, void* out, u32 n) {
+  if (m.mod == 3) {
+    if (n > 16) n = 16;
+    memcpy(out, d.c->xmm[m.rm], n);
+  } else if (trt_x86_mem_read(d.c, m.va, n, out)) {
+    d.fault = true;
+  }
+}
+void sse_store(decoder& d, const modrm_t& m, const void* in, u32 n) {
+  if (m.mod == 3) {
+    if (n > 16) n = 16;
+    memcpy(d.c->xmm[m.rm], in, n);
+  } else if (trt_x86_mem_write(d.c, m.va, n, in)) {
+    d.fault = true;
+  }
+}
+
+// kind 0 add, 1 mul, 2 sub, 3 div, 4 sqrt. scalar leaves the upper lanes
+// untouched; packed covers 2 (double) or 4 (single) lanes.
+void sse_arith(decoder& d, unsigned kind, int dst, const modrm_t& m,
+               bool dbl, bool scalar) {
+  trt_x86_ctx* c = d.c;
+  u32 src[4] = {};
+  sse_load(d, m, src, scalar ? (dbl ? 8u : 4u) : 16u);
+  if (d.fault) return;
+  const int lanes = scalar ? 1 : (dbl ? 2 : 4);
+  for (int i = 0; i < lanes; ++i) {
+    const double a = dbl ? f64_lane(c->xmm[dst], i) : f32_lane(c->xmm[dst], i);
+    const double b = dbl ? f64_lane(src, i) : f32_lane(src, i);
+    double r;
+    switch (kind) {
+      case 0: r = a + b; break;
+      case 1: r = a * b; break;
+      case 2: r = a - b; break;
+      case 3: r = a / b; break;
+      default: r = sse_sqrt(a); break;
+    }
+    if (dbl) st_f64_lane(c->xmm[dst], i, r);
+    else st_f32_lane(c->xmm[dst], i, r);
+  }
+}
+
+// A 0x66 prefix on an SSE opcode is a mandatory prefix, not a GPR operand
+// size, so the r/m32 operand of MOVD/CVTSI2SS must stay 32-bit.
+u32 read_gpr_rm32(decoder& d, const modrm_t& m) {
+  if (m.mod == 3) return d.c->r[m.rm];
+  u32 v = 0;
+  if (trt_x86_mem_read(d.c, m.va, 4, &v)) d.fault = true;
+  return v;
+}
+void write_gpr_rm32(decoder& d, const modrm_t& m, u32 v) {
+  if (m.mod == 3) d.c->r[m.rm] = v;
+  else if (trt_x86_mem_write(d.c, m.va, 4, &v)) d.fault = true;
+}
+
+// COMISS/UCOMISS/COMISD/UCOMISD set ZF/PF/CF; unordered sets all three.
+void sse_compare_flags(trt_x86_ctx* c, double a, double b, bool quiet) {
+  c->eflags &= ~(ZF | PF | CF | OF | SF);
+  if (a != a || b != b) {  // unordered (NaN)
+    c->eflags |= ZF | PF | CF;
+    return;
+  }
+  if (a == b) c->eflags |= ZF;
+  else if (a < b) c->eflags |= CF;
+  (void)quiet;
+}
+
+i32 sse_to_i32(double v, bool trunc) {
+  if (v != v) return (i32)0x80000000u;  // NaN -> integer indefinite
+  if (v >= 2147483648.0 || v < -2147483648.0) return (i32)0x80000000u;
+  if (trunc) return (i32)v;                             // toward zero
+  return (i32)(v < 0.0 ? -(double)(i64)(-v + 0.5) : (double)(i64)(v + 0.5));
+}
+
+// ---- x87 helpers ----
+// Simple stack model: every slot stays live and ST(0) is fpu[fpu_top]. The
+// real x87 tag word is not emulated, which is enough for the CRT/scalar math
+// these PE32 guests emit.
+double x87_st(trt_x86_ctx* c, int i) { return c->fpu[(c->fpu_top + i) & 7]; }
+void x87_set_st(trt_x86_ctx* c, int i, double v) { c->fpu[(c->fpu_top + i) & 7] = v; }
+void x87_push(trt_x86_ctx* c, double v) { c->fpu_top = (c->fpu_top + 7) & 7; c->fpu[c->fpu_top] = v; }
+void x87_pop(trt_x86_ctx* c) { c->fpu_top = (c->fpu_top + 1) & 7; }
+i64 x87_round(double v) { return (i64)(v < 0.0 ? v - 0.5 : v + 0.5); }
+
+double x87_get_f32(decoder& d, const modrm_t& m) {
+  u32 raw = 0;
+  if (trt_x86_mem_read(d.c, m.va, 4, &raw)) { d.fault = true; return 0.0; }
+  float f; memcpy(&f, &raw, 4); return (double)f;
+}
+double x87_get_f64(decoder& d, const modrm_t& m) {
+  u64 raw = 0;
+  if (trt_x86_mem_read(d.c, m.va, 8, &raw)) { d.fault = true; return 0.0; }
+  double v; memcpy(&v, &raw, 8); return v;
+}
+i64 x87_get_int(decoder& d, const modrm_t& m, u32 n) {
+  u64 raw = 0;
+  if (trt_x86_mem_read(d.c, m.va, n, &raw)) { d.fault = true; return 0; }
+  if (n == 2) return (i64)(i16)(u16)raw;
+  if (n == 4) return (i64)(i32)(u32)raw;
+  return (i64)raw;
+}
+void x87_put_int(decoder& d, const modrm_t& m, u32 n, i64 v) {
+  u64 raw = (u64)v;
+  if (trt_x86_mem_write(d.c, m.va, n, &raw)) d.fault = true;
+}
+void x87_put_f32(decoder& d, const modrm_t& m, double v) {
+  float f = (float)v; u32 raw; memcpy(&raw, &f, 4);
+  if (trt_x86_mem_write(d.c, m.va, 4, &raw)) d.fault = true;
+}
+void x87_put_f64(decoder& d, const modrm_t& m, double v) {
+  u64 raw; memcpy(&raw, &v, 8);
+  if (trt_x86_mem_write(d.c, m.va, 8, &raw)) d.fault = true;
+}
+
+// C3/C2/C0 in the x87 status word encode the comparison result.
+void x87_cmp(trt_x86_ctx* c, double a, double b, bool pop) {
+  c->fpu_sw &= ~0x4500u;
+  if (a != a || b != b) c->fpu_sw |= 0x4500u;
+  else if (a < b) c->fpu_sw |= 0x0100u;
+  else if (a == b) c->fpu_sw |= 0x4000u;
+  if (pop) x87_pop(c);
+}
+void x87_comi(trt_x86_ctx* c, double a, double b, bool pop) {
+  c->eflags &= ~(ZF | PF | CF | OF | SF);
+  if (a != a || b != b) c->eflags |= ZF | PF | CF;
+  else if (a < b) c->eflags |= CF;
+  else if (a == b) c->eflags |= ZF;
+  if (pop) x87_pop(c);
+}
+
+// kind 0 add, 1 mul, 2 com, 3 comp, 4 sub, 5 subr, 6 div, 7 divr.
+void x87_mem_arith(trt_x86_ctx* c, unsigned kind, double v) {
+  if (kind == 2 || kind == 3) { x87_cmp(c, x87_st(c, 0), v, kind == 3); return; }
+  const double a = x87_st(c, 0);
+  double r;
+  switch (kind) {
+    case 0: r = a + v; break;
+    case 1: r = a * v; break;
+    case 4: r = a - v; break;
+    case 5: r = v - a; break;
+    case 6: r = a / v; break;
+    default: r = v / a; break;
+  }
+  x87_set_st(c, 0, r);
+}
+void x87_reg_arith(trt_x86_ctx* c, unsigned kind, int i, bool dc) {
+  const double s = x87_st(c, 0), o = x87_st(c, i);
+  if (kind == 2 || kind == 3) { x87_cmp(c, s, o, kind == 3); return; }
+  double r;
+  if (dc) {
+    // DC: destination ST(i), ST(0) is the source; FSUB/FDIV order flips.
+    switch (kind) {
+      case 0: r = o + s; break;
+      case 1: r = o * s; break;
+      case 4: r = s - o; break;   // DC E0 FSUBR ST(i),ST(0)
+      case 5: r = o - s; break;   // DC E8 FSUB  ST(i),ST(0)
+      case 6: r = s / o; break;   // DC F0 FDIVR
+      default: r = o / s; break;  // DC F8 FDIV
+    }
+    x87_set_st(c, i, r);
+  } else {
+    switch (kind) {
+      case 0: r = s + o; break;
+      case 1: r = s * o; break;
+      case 4: r = s - o; break;   // D8 E0 FSUB
+      case 5: r = o - s; break;   // D8 E8 FSUBR
+      case 6: r = s / o; break;
+      default: r = o / s; break;
+    }
+    x87_set_st(c, 0, r);
+  }
+}
+
+int x87_d9(decoder& d, const modrm_t& m, bool mem) {
+  trt_x86_ctx* c = d.c;
+  if (mem) {
+    switch (m.reg) {
+      case 0: x87_push(c, x87_get_f32(d, m)); return 0;                 // fld m32
+      case 2: x87_put_f32(d, m, x87_st(c, 0)); return 0;                // fst
+      case 3: x87_put_f32(d, m, x87_st(c, 0)); x87_pop(c); return 0;    // fstp
+      case 5: { u16 cw = 0;                                             // fldcw
+        if (trt_x86_mem_read(c, m.va, 2, &cw)) d.fault = true; else c->fpu_cw = cw;
+        return 0; }
+      case 7: { u16 cw = c->fpu_cw;                                     // fnstcw
+        if (trt_x86_mem_write(c, m.va, 2, &cw)) d.fault = true; return 0; }
+      default: return 1;
+    }
+  }
+  switch (m.reg) {
+    case 0: x87_push(c, x87_st(c, m.rm)); return 0;                     // fld st(i)
+    case 1: { const double t = x87_st(c, 0);                            // fxch
+      x87_set_st(c, 0, x87_st(c, m.rm)); x87_set_st(c, m.rm, t); return 0; }
+    case 2: return m.rm == 0 ? 0 : 1;                                   // fnop
+    case 4:
+      if (m.rm == 0) { x87_set_st(c, 0, -x87_st(c, 0)); return 0; }     // fchs
+      if (m.rm == 1) { const double v = x87_st(c, 0);                   // fabs
+        x87_set_st(c, 0, v < 0 ? -v : v); return 0; }
+      return 1;
+    case 5:
+      switch (m.rm) {
+        case 0: x87_push(c, 1.0); return 0;                             // fld1
+        case 1: x87_push(c, 3.32192809488736234787); return 0;          // fldl2t
+        case 2: x87_push(c, 1.44269504088896340736); return 0;          // fldl2e
+        case 3: x87_push(c, 3.14159265358979323846); return 0;          // fldpi
+        case 4: x87_push(c, 0.30102999566398119521); return 0;          // fldlg2
+        case 5: x87_push(c, 0.69314718055994530942); return 0;          // fldln2
+        case 6: x87_push(c, 0.0); return 0;                             // fldz
+        default: return 1;
+      }
+    case 6:
+      if (m.rm == 6) { c->fpu_top = (c->fpu_top + 1) & 7; return 0; }   // fdecstp
+      if (m.rm == 7) { c->fpu_top = (c->fpu_top + 7) & 7; return 0; }   // fincstp
+      return 1;
+    case 7:
+      if (m.rm == 2) { x87_set_st(c, 0, sse_sqrt(x87_st(c, 0))); return 0; }  // fsqrt
+      return 1;
+  }
+  return 1;
+}
+
+int x87_dd(decoder& d, const modrm_t& m, bool mem) {
+  if (!mem) return 1;
+  switch (m.reg) {
+    case 0: x87_push(d.c, x87_get_f64(d, m)); return 0;
+    case 2: x87_put_f64(d, m, x87_st(d.c, 0)); return 0;
+    case 3: x87_put_f64(d, m, x87_st(d.c, 0)); x87_pop(d.c); return 0;
+    case 7: { u16 sw = d.c->fpu_sw;                                     // fnstsw m16
+      if (trt_x86_mem_write(d.c, m.va, 2, &sw)) d.fault = true; return 0; }
+    default: return 1;
+  }
+}
+
+int x87_db(decoder& d, const modrm_t& m, bool mem) {
+  if (mem) {
+    switch (m.reg) {
+      case 0: x87_push(d.c, (double)x87_get_int(d, m, 4)); return 0;     // fild m32
+      case 2: x87_put_int(d, m, 4, x87_round(x87_st(d.c, 0))); return 0; // fist m32
+      case 3: x87_put_int(d, m, 4, x87_round(x87_st(d.c, 0)));
+              x87_pop(d.c); return 0;                                    // fistp m32
+      default: return 1;  // m80 forms not modelled
+    }
+  }
+  if (m.reg == 5 || m.reg == 6) {                                        // fucomi / fcomi
+    x87_comi(d.c, x87_st(d.c, 0), x87_st(d.c, m.rm), false);
+    return 0;
+  }
+  return 1;
+}
+
+int x87_df(decoder& d, const modrm_t& m, bool mem) {
+  if (mem) {
+    switch (m.reg) {
+      case 0: x87_push(d.c, (double)x87_get_int(d, m, 2)); return 0;     // fild m16
+      case 2: x87_put_int(d, m, 2, x87_round(x87_st(d.c, 0))); return 0;
+      case 3: x87_put_int(d, m, 2, x87_round(x87_st(d.c, 0)));
+              x87_pop(d.c); return 0;
+      case 5: x87_push(d.c, (double)x87_get_int(d, m, 8)); return 0;     // fild m64
+      case 7: x87_put_int(d, m, 8, x87_round(x87_st(d.c, 0)));
+              x87_pop(d.c); return 0;                                    // fistp m64
+      default: return 1;
+    }
+  }
+  if (m.reg == 4 && m.rm == 0) {                                         // fnstsw ax
+    d.c->r[X86_EAX] = (d.c->r[X86_EAX] & 0xffff0000u) | d.c->fpu_sw;
+    return 0;
+  }
+  if (m.reg == 5 || m.reg == 6) {                                        // fucomip / fcomip
+    x87_comi(d.c, x87_st(d.c, 0), x87_st(d.c, m.rm), true);
+    return 0;
+  }
+  return 1;
+}
+
+int x87_de_reg(decoder& d, const modrm_t& m) {
+  trt_x86_ctx* c = d.c;
+  if (m.reg == 3 && m.rm == 1) {                                         // fcompp
+    x87_cmp(c, x87_st(c, 0), x87_st(c, 1), false);
+    x87_pop(c); x87_pop(c);
+    return 0;
+  }
+  const double s = x87_st(c, 0), o = x87_st(c, m.rm);
+  double r;
+  switch (m.reg) {
+    case 0: r = o + s; break;   // faddp
+    case 1: r = o * s; break;   // fmulp
+    case 4: r = s - o; break;   // fsubrp
+    case 5: r = o - s; break;   // fsubp
+    case 6: r = s / o; break;   // fdivrp
+    case 7: r = o / s; break;   // fdivp
+    default: return 1;
+  }
+  x87_set_st(c, m.rm, r);
+  x87_pop(c);
+  return 0;
+}
+
+// Returns 0 when handled, 1 when the x87 form is not modelled (named stop).
+int x87_exec(decoder& d, u8 op) {
+  modrm_t m; decode_modrm(d, m);
+  if (d.fault) return 0;
+  const bool mem = m.mod != 3;
+  switch (op) {
+    case 0xd8:
+      if (mem) { const double v = x87_get_f32(d, m);
+        if (!d.fault) x87_mem_arith(d.c, (unsigned)m.reg, v); }
+      else x87_reg_arith(d.c, (unsigned)m.reg, m.rm, false);
+      return 0;
+    case 0xdc:
+      if (mem) { const double v = x87_get_f64(d, m);
+        if (!d.fault) x87_mem_arith(d.c, (unsigned)m.reg, v); }
+      else x87_reg_arith(d.c, (unsigned)m.reg, m.rm, true);
+      return 0;
+    case 0xda:
+      if (!mem) return 1;
+      { const i64 v = x87_get_int(d, m, 4);
+        if (!d.fault) x87_mem_arith(d.c, (unsigned)m.reg, (double)v); }
+      return 0;
+    case 0xde:
+      if (!mem) return x87_de_reg(d, m);
+      { const i64 v = x87_get_int(d, m, 2);
+        if (!d.fault) x87_mem_arith(d.c, (unsigned)m.reg, (double)v); }
+      return 0;
+    case 0xd9: return x87_d9(d, m, mem);
+    case 0xdd: return x87_dd(d, m, mem);
+    case 0xdb: return x87_db(d, m, mem);
+    case 0xdf: return x87_df(d, m, mem);
+    default: return 1;
+  }
+}
+
 }  // namespace
 
 static void (*g_x86_trace)(u32, unsigned, u32) = nullptr;
@@ -253,6 +640,7 @@ int trt_x86_mem_write(trt_x86_ctx* c, u32 va, u32 len, const void* in) {
 int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
   g_last_opcode = 0; g_last_fault_va = 0;
   if (!c || !c->mem) return 2;
+  if (c->fpu_cw == 0) c->fpu_cw = 0x037f;  // x87 reset control word
   decoder d{c, false};
   for (u64 n = 0; n < max_instructions; ++n) {
     // A trap is an address outside the mapped window.
@@ -301,12 +689,25 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
           set_incdec_flags(c, before, res, 32, dec);
         }
         break; }
-      case 0x0d: {                                        // or eax, imm32 (no ModRM)
-        u32 imm = d.i32();
-        c->r[X86_EAX] |= imm;
-        set_logic_flags(c, c->r[X86_EAX]);
-        break;
-      }
+      case 0x04: case 0x0c: case 0x14: case 0x1c:          // AL, imm8
+      case 0x24: case 0x2c: case 0x34: case 0x3c: {
+        const unsigned kind = (op >> 3) & 7;
+        const u8 imm = d.byte();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u32 a = c->r[X86_EAX] & 0xffu;
+        const u32 r = alu_op(d, kind, a, imm, (c->eflags & CF) ? 1u : 0u, 8);
+        if (kind != 7) c->r[X86_EAX] = (c->r[X86_EAX] & 0xffffff00u) | r;
+        break; }
+      case 0x05: case 0x0d: case 0x15: case 0x1d:          // eAX, imm32/imm16
+      case 0x25: case 0x2d: case 0x35: case 0x3d: {
+        const unsigned kind = (op >> 3) & 7;
+        const unsigned w = d.ops16 ? 16 : 32;
+        const u32 imm = d.ops16 ? (u32)d.i16() : d.i32();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u32 a = get_reg_op(d, X86_EAX);
+        const u32 r = alu_op(d, kind, a, imm, (c->eflags & CF) ? 1u : 0u, w);
+        if (kind != 7) set_reg_op(d, X86_EAX, r);           // cmp writes no result
+        break; }
       case 0x11: case 0x13: case 0x19: case 0x1b: {       // ADC / SBB
         modrm_t m; decode_modrm(d, m);
         if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
@@ -484,6 +885,118 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
         if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
         break;
       }
+      case 0x80: case 0x82: {                              // group-1 r/m8, imm8
+        modrm_t m; decode_modrm(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u8 a = read_rm8(d, m);
+        const u8 imm = d.byte();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const unsigned kind = (unsigned)m.reg;
+        const u32 r = alu_op(d, kind, a, imm, (c->eflags & CF) ? 1u : 0u, 8);
+        if (kind != 7) write_rm8(d, m, (u8)r);             // cmp writes no result
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        break; }
+      case 0xa8: {                                        // test AL, imm8
+        const u8 imm = d.byte();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        set_logic_flags_w(c, (c->r[X86_EAX] & imm), 8);
+        break; }
+      case 0xa9: {                                        // test eAX, imm32/imm16
+        const unsigned w = d.ops16 ? 16 : 32;
+        const u32 imm = d.ops16 ? (u32)d.i16() : d.i32();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        set_logic_flags_w(c, get_reg_op(d, X86_EAX) & imm, w);
+        break; }
+      case 0x86: case 0x87: {                             // xchg r/m, r
+        modrm_t m; decode_modrm(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        if (op == 0x86) {
+          const u8 a = read_rm8(d, m), b = get_reg8(c, m.reg);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          write_rm8(d, m, b);
+          set_reg8(c, m.reg, a);
+        } else {
+          const u32 a = read_rm(d, m), b = get_reg_op(d, m.reg);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          write_rm(d, m, b);
+          set_reg_op(d, m.reg, a);
+        }
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        break; }
+      case 0x69: case 0x6b: {                             // imul r, r/m, imm
+        modrm_t m; decode_modrm(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u32 a = read_rm(d, m);
+        const unsigned w = d.ops16 ? 16 : 32;
+        const i64 imm = (op == 0x6b) ? (i64)(i8)d.byte()
+                       : (w == 16) ? (i64)(i16)d.i16() : (i64)(i32)d.i32();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const i64 p = (w == 16) ? (i64)(i16)(a & 0xffffu) * imm
+                                : (i64)(i32)a * imm;
+        const u32 r = (u32)p & width_mask(w);
+        set_reg_op(d, m.reg, r);
+        const i64 ext = (w == 16) ? (i64)(i16)r : (i64)(i32)r;
+        c->eflags &= ~(CF | OF);
+        if (p != ext) c->eflags |= CF | OF;               // signed truncation
+        break; }
+      case 0x9c: {                                        // pushf / pushfd
+        const u32 v = c->eflags | 0x2u;
+        const u32 sp = c->r[X86_ESP] - 4;
+        if (trt_x86_mem_write(c, sp, 4, &v)) { c->stop_code = sp; return 2; }
+        c->r[X86_ESP] = sp;
+        break; }
+      case 0x9d: {                                        // popf / popfd
+        u32 sp = c->r[X86_ESP], v = 0;
+        if (trt_x86_mem_read(c, sp, 4, &v)) { c->stop_code = sp; return 2; }
+        c->r[X86_ESP] = sp + 4;
+        c->eflags = v | 0x2u;
+        break; }
+      case 0xf6: {                                        // group-3 r/m8
+        modrm_t m; decode_modrm(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u8 a = read_rm8(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        switch (m.reg) {
+          case 0: case 1: set_logic_flags_w(c, a & d.byte(), 8); break;
+          case 2: write_rm8(d, m, (u8)~a); break;
+          case 3: { const u8 r = (u8)(-(i8)a); write_rm8(d, m, r); set_sub_flags_w(c, 0, a, 0, r, 8); break; }
+          case 4: { const u16 r = (u16)a * (u16)(c->r[X86_EAX] & 0xffu);
+            c->r[X86_EAX] = (c->r[X86_EAX] & 0xffff0000u) | (r & 0xffffu);
+            c->eflags &= ~(CF | OF); if (r & 0xff00u) c->eflags |= CF | OF; break; }
+          case 5: { const i16 r = (i16)((i8)a * (i8)(c->r[X86_EAX] & 0xffu));
+            c->r[X86_EAX] = (c->r[X86_EAX] & 0xffff0000u) | ((u16)r & 0xffffu);
+            c->eflags &= ~(CF | OF); if (r != (i16)(i8)r) c->eflags |= CF | OF; break; }
+          case 6: {                                       // div AL by r/m8
+            if (a == 0) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = 0xC0000094u; return 2; }
+            const u32 dividend = c->r[X86_EAX] & 0xffffu;
+            const u32 q = dividend / a;
+            if (q > 0xffu) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = 0xC0000094u; return 2; }
+            c->r[X86_EAX] = (c->r[X86_EAX] & 0xffff0000u) | ((dividend % a) << 8) | (q & 0xffu);
+            break; }
+          default: {                                      // idiv AL by r/m8
+            if (a == 0) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = 0xC0000094u; return 2; }
+            const i32 dividend = (i16)(c->r[X86_EAX] & 0xffffu);
+            const i32 divisor = (i8)a;
+            const i32 q = dividend / divisor;
+            if (q > 127 || q < -128) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = 0xC0000094u; return 2; }
+            c->r[X86_EAX] = (c->r[X86_EAX] & 0xffff0000u) |
+                            ((u32)(dividend % divisor) << 8 & 0xff00u) | ((u32)q & 0xffu);
+            break; }
+        }
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        break; }
+      case 0xfe: {                                        // inc/dec r/m8
+        modrm_t m; decode_modrm(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const bool dec = m.reg == 1;
+        if (m.reg > 1) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u8 before = read_rm8(d, m);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const u8 res = (u8)(dec ? before - 1 : before + 1);
+        write_rm8(d, m, res);
+        set_incdec_flags(c, before, res, 8, dec);
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        break; }
       case 0xb0: case 0xb1: case 0xb2: case 0xb3:          // mov r8, imm8
       case 0xb4: case 0xb5: case 0xb6: case 0xb7:
         set_reg8(c, op & 7, d.byte());
@@ -535,11 +1048,12 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
         else { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
         break;
       }
-      case 0xd0: case 0xd2: {                             // 8-bit shift group
+      case 0xc0: case 0xd0: case 0xd2: {                  // 8-bit shift group
         modrm_t m; decode_modrm(d, m);
         if (d.fault) { c->stop_code = op_va; return 2; }
         u8 a = read_rm8(d, m);
-        unsigned n = (op == 0xd0) ? 1 : (c->r[X86_ECX] & 31);
+        unsigned n = (op == 0xc0) ? d.byte() : (op == 0xd0) ? 1
+                                                           : (c->r[X86_ECX] & 31);
         u8 res = (u8)apply_shift_w(m.reg, a, n, 8);
         write_rm8(d, m, res);
         if (n) set_szp_flags(c, res, 8);
@@ -559,34 +1073,75 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
         if (n & 31u) set_szp_flags(c, res, w);  // count 0 leaves flags unchanged
         break;
       }
+      case 0xd8: case 0xd9: case 0xda: case 0xdb:          // x87
+      case 0xdc: case 0xdd: case 0xde: case 0xdf:
+        if (x87_exec(d, op)) {
+          g_last_opcode = op; g_last_fault_va = op_va;
+          c->stop_code = op_va; return 2;
+        }
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        break;
       case 0x0f: {                                        // two-byte opcodes
         u8 sub = d.byte();
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        const bool p66 = d.ops16, f3 = d.rep == 1, f2 = d.rep == 2;
         if (sub == 0x31) {                                 // rdtsc
           static u64 ticks = 0;
           c->r[X86_EAX] = (u32)ticks;
           c->r[X86_EDX] = (u32)(ticks++ >> 32);
-        } else if (sub == 0x10 || sub == 0x11 || sub == 0x28 ||
-                   sub == 0x29 || sub == 0x57) {
-          // SSE moves/xor: movups/movaps (10/28 load, 11/29 store), xorps 57.
+        } else if (sub == 0x1f) {                          // nop r/m (multi-byte nop)
           modrm_t m; decode_modrm(d, m);
-          if (d.fault) { c->stop_code = op_va; return 2; }
-          const int xi = m.reg, xm = m.rm;
-          if (sub == 0x11 || sub == 0x29) {
-            if (trt_x86_mem_write(c, m.va, 16, c->xmm[xi])) d.fault = true;
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        } else if ((sub & 0xf0) == 0x40) {                 // cmovcc r, r/m
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (jcc(sub & 0xf, c->eflags)) set_reg_op(d, m.reg, read_rm(d, m));
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        } else if (sub == 0xaf) {                          // imul r, r/m
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const u32 a = read_rm(d, m);
+          const u32 b = get_reg_op(d, m.reg);
+          const unsigned w = d.ops16 ? 16 : 32;
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const i64 p = (w == 16) ? (i64)(i16)(a & 0xffffu) * (i64)(i16)(b & 0xffffu)
+                                  : (i64)(i32)a * (i64)(i32)b;
+          const u32 r = (u32)p & width_mask(w);
+          set_reg_op(d, m.reg, r);
+          const i64 ext = (w == 16) ? (i64)(i16)r : (i64)(i32)r;
+          c->eflags &= ~(CF | OF);
+          if (p != ext) c->eflags |= CF | OF;
+        } else if (sub == 0xb0 || sub == 0xb1) {           // cmpxchg r/m, r
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const unsigned w = (sub == 0xb0) ? 8 : (d.ops16 ? 16 : 32);
+          const u32 acc = (w == 8) ? (c->r[X86_EAX] & 0xffu) : get_reg_op(d, X86_EAX);
+          const u32 src = (w == 8) ? get_reg8(c, m.reg) : get_reg_op(d, m.reg);
+          const u32 dst = (w == 8) ? read_rm8(d, m) : read_rm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          set_sub_flags_w(c, acc, dst, 0, acc - dst, w);
+          if (acc == dst) {
+            if (w == 8) write_rm8(d, m, (u8)src); else write_rm(d, m, src);
           } else {
-            if (m.mod == 3) {
-              u32 tmp[4];
-              for (int k = 0; k < 4; ++k) tmp[k] = c->xmm[xm][k];
-              if (sub == 0x57)
-                for (int k = 0; k < 4; ++k) c->xmm[xi][k] ^= tmp[k];
-              else
-                for (int k = 0; k < 4; ++k) c->xmm[xi][k] = tmp[k];
-            } else {
-              u32 tmp[4] = {};
-              if (trt_x86_mem_read(c, m.va, 16, tmp)) d.fault = true;
-              for (int k = 0; k < 4; ++k)
-                c->xmm[xi][k] = (sub == 0x57) ? (c->xmm[xi][k] ^ tmp[k]) : tmp[k];
-            }
+            if (w == 8) c->r[X86_EAX] = (c->r[X86_EAX] & 0xffffff00u) | dst;
+            else set_reg_op(d, X86_EAX, dst);
+          }
+        } else if (sub == 0xc0 || sub == 0xc1) {           // xadd r/m, r
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const unsigned w = (sub == 0xc0) ? 8 : (d.ops16 ? 16 : 32);
+          if (w == 8) {
+            const u8 d0 = read_rm8(d, m), s0 = get_reg8(c, m.reg);
+            const u8 r = (u8)(d0 + s0);
+            write_rm8(d, m, r);
+            set_reg8(c, m.reg, d0);
+            set_add_flags_w(c, d0, s0, 0, r, 8);
+          } else {
+            const u32 d0 = read_rm(d, m), s0 = get_reg_op(d, m.reg);
+            const u32 r = d0 + s0;
+            write_rm(d, m, r);
+            set_reg_op(d, m.reg, d0);
+            set_add_flags_w(c, d0, s0, 0, r, w);
           }
         } else if (sub == 0xb6 || sub == 0xb7 || sub == 0xbe || sub == 0xbf) {
           modrm_t m; decode_modrm(d, m);
@@ -604,10 +1159,122 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
             v |= (len == 1) ? 0xffffff00u : 0xffff0000u;
           if (d.ops16) c->r[m.reg] = (c->r[m.reg] & 0xffff0000u) | (v & 0xffffu);
           else c->r[m.reg] = v;
+        } else if (sub == 0x10 || sub == 0x11) {           // movups/movupd/movss/movsd
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (f3 || f2) {
+            const u32 n = f3 ? 4u : 8u;
+            u32 tmp[4] = {};
+            if (sub == 0x11) { memcpy(tmp, c->xmm[m.reg], n); sse_store(d, m, tmp, n); }
+            else {
+              sse_load(d, m, tmp, n);
+              if (m.mod == 3) memset(c->xmm[m.reg], 0, 16);  // reg,reg zeroes upper
+              memcpy(c->xmm[m.reg], tmp, n);
+            }
+          } else if (sub == 0x11) {
+            sse_store(d, m, c->xmm[m.reg], 16);
+          } else {
+            u32 tmp[4];
+            sse_load(d, m, tmp, 16);
+            memcpy(c->xmm[m.reg], tmp, 16);
+          }
+        } else if (sub == 0x28 || sub == 0x29) {           // movaps/movapd
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (sub == 0x29) {
+            sse_store(d, m, c->xmm[m.reg], 16);
+          } else {
+            u32 tmp[4];
+            sse_load(d, m, tmp, 16);
+            memcpy(c->xmm[m.reg], tmp, 16);
+          }
+        } else if (sub == 0x57) {                          // xorps / xorpd
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          u32 src[4] = {};
+          sse_load(d, m, src, 16);
+          for (int k = 0; k < 4; ++k) c->xmm[m.reg][k] ^= src[k];
+        } else if (sub == 0x58 || sub == 0x59 || sub == 0x5c ||
+                   sub == 0x5e || sub == 0x51) {           // add/mul/sub/div/sqrt
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const unsigned kind = (sub == 0x58) ? 0 : (sub == 0x59) ? 1
+                              : (sub == 0x5c) ? 2 : (sub == 0x5e) ? 3 : 4;
+          sse_arith(d, kind, m.reg, m, p66 || f2, f3 || f2);
+        } else if (sub == 0x2a) {                          // cvtsi2ss / cvtsi2sd
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const i32 v = (i32)read_gpr_rm32(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (f3) st_f32_lane(c->xmm[m.reg], 0, (double)v);
+          else st_f64_lane(c->xmm[m.reg], 0, (double)v);
+        } else if (sub == 0x2c || sub == 0x2d) {           // cvttss2si/cvtss2si...
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          u32 tmp[4] = {};
+          const bool dbl = f2;
+          sse_load(d, m, tmp, dbl ? 8u : 4u);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const double v = dbl ? f64_lane(tmp, 0) : f32_lane(tmp, 0);
+          c->r[m.reg] = (u32)sse_to_i32(v, sub == 0x2c);
+        } else if (sub == 0x2e || sub == 0x2f) {           // ucomis* / comis*
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          u32 tmp[4] = {};
+          const bool dbl = p66;
+          sse_load(d, m, tmp, dbl ? 8u : 4u);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          const double a = dbl ? f64_lane(c->xmm[m.reg], 0) : f32_lane(c->xmm[m.reg], 0);
+          const double b = dbl ? f64_lane(tmp, 0) : f32_lane(tmp, 0);
+          sse_compare_flags(c, a, b, sub == 0x2e);
+        } else if (sub == 0x5a) {                          // cvtss2sd/cvtsd2ss/cvtps2pd/cvtpd2ps
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          u32 src[4] = {};
+          if (f3) {
+            sse_load(d, m, src, 4);
+            st_f64_lane(c->xmm[m.reg], 0, f32_lane(src, 0));
+          } else if (f2) {
+            sse_load(d, m, src, 8);
+            st_f32_lane(c->xmm[m.reg], 0, f64_lane(src, 0));
+          } else if (p66) {
+            sse_load(d, m, src, 16);
+            for (int k = 0; k < 2; ++k) st_f32_lane(c->xmm[m.reg], k, f64_lane(src, k));
+          } else {
+            sse_load(d, m, src, 8);
+            for (int k = 0; k < 2; ++k) st_f64_lane(c->xmm[m.reg], k, f32_lane(src, k));
+          }
+        } else if ((sub == 0x6f || sub == 0x7f) && (p66 || f3)) {  // movdqa/movdqu
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (sub == 0x7f) {
+            sse_store(d, m, c->xmm[m.reg], 16);
+          } else {
+            u32 tmp[4];
+            sse_load(d, m, tmp, 16);
+            memcpy(c->xmm[m.reg], tmp, 16);
+          }
+        } else if ((sub == 0x6e || sub == 0x7e) && p66) {  // movd
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          if (sub == 0x6e) {
+            const u32 v = read_gpr_rm32(d, m);
+            memset(c->xmm[m.reg], 0, 16);
+            memcpy(c->xmm[m.reg], &v, 4);
+          } else {
+            write_gpr_rm32(d, m, c->xmm[m.reg][0]);
+          }
+        } else if (sub == 0xef && p66) {                   // pxor
+          modrm_t m; decode_modrm(d, m);
+          if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+          u32 src[4] = {};
+          sse_load(d, m, src, 16);
+          for (int k = 0; k < 4; ++k) c->xmm[m.reg][k] ^= src[k];
         } else if ((sub & 0xf0) == 0x80) {                 // jcc rel32
           u32 rel = d.i32();
           if (jcc(sub & 0xf, c->eflags)) c->eip += rel;
         } else { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
+        if (d.fault) { g_last_opcode = op; g_last_fault_va = op_va; c->stop_code = op_va; return 2; }
         break; }
       default:
         if ((op & 0xf0) == 0x70) {                        // jcc rel8
@@ -624,6 +1291,19 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
           u32 sp = c->r[X86_ESP], v = 0;
           if (trt_x86_mem_read(c, sp, 4, &v)) { c->stop_code = sp; return 2; }
           c->r[X86_ESP] = sp + 4; c->r[op & 7] = v;
+        } else if ((op & 0xf8) == 0x90) {                 // nop / xchg eAX, r
+          const int ri = op & 7;
+          const u32 t = c->r[X86_EAX];
+          c->r[X86_EAX] = c->r[ri];
+          c->r[ri] = t;
+        } else if (op == 0x9e || op == 0x9f) {            // sahf / lahf
+          if (op == 0x9e) {
+            const u32 f = c->r[X86_EAX] & 0xffffu;
+            c->eflags = (c->eflags & ~0xd5u) | (f & 0xd5u) | 0x2u;
+          } else {
+            c->r[X86_EAX] = (c->r[X86_EAX] & 0xffff00ffu) |
+                            ((c->eflags & 0xd5u) | 0x2u) << 8;
+          }
         } else if (op == 0x89 || op == 0x8b || op == 0x01 ||
                    op == 0x03 || op == 0x29 || op == 0x2b ||
                    op == 0x31 || op == 0x33 || op == 0x39 ||
@@ -653,8 +1333,15 @@ int trt_x86_run(trt_x86_ctx* c, u64 max_instructions) {
             case 0x85: set_logic_flags(c, a & b); break;       // test
             case 0x8d: set_reg_op(d, m.reg, m.va); break;              // lea
             case 0xc7: res = d.ops16 ? d.i16() : d.i32(); write_rm(d, m, res); break;
-            case 0xff: {                            // group-5 call/jmp r/m32
-              if (m.reg == 2) {                     // call near r/m32
+            case 0xff: {                            // group-5 call/jmp/push/inc/dec
+              if (m.reg == 0 || m.reg == 1) {       // inc/dec r/m32/r/m16
+                const bool dec = m.reg == 1;
+                const unsigned w = d.ops16 ? 16 : 32;
+                const u32 before = a & width_mask(w);
+                const u32 r = (dec ? before - 1 : before + 1) & width_mask(w);
+                write_rm(d, m, r);
+                set_incdec_flags(c, before, r, w, dec);
+              } else if (m.reg == 2) {              // call near r/m32
                 u32 sp = c->r[X86_ESP] - 4;
                 if (trt_x86_mem_write(c, sp, 4, &c->eip)) { c->stop_code = sp; return 2; }
                 c->r[X86_ESP] = sp;
