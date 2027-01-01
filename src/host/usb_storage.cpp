@@ -5,6 +5,7 @@
 #include "usb_volume_filter.h"
 
 #include "game_library.h"
+#include "install_target.h"
 #include "host_log.h"
 #include "ui.h"
 
@@ -903,7 +904,13 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
                         winrt::Windows::Storage::StorageFile bfile) {
   try { winrt::init_apartment(winrt::apartment_type::multi_threaded); } catch (...) {}
   const std::string dst_base = g_games_dir + "\\" + target_name;
-  const std::string stage = g_local_state + "\\incoming\\usb-" + std::to_string(GetTickCount64());
+  // Stage on the same volume as the install root (D: Dev Drive when selected)
+  // so a large copy/extract never runs out of space on LocalState/U:.
+  std::string incoming = install_incoming_dir(g_games_dir);
+  if (incoming.empty()) incoming = g_local_state + "\\incoming";
+  CreateDirectoryW(host_u82ws(incoming).c_str(), nullptr);
+  const std::string stage =
+      incoming + "\\usb-" + std::to_string(GetTickCount64());
   CreateDirectoryW(host_u82ws(stage).c_str(), nullptr);
   std::string err;
   uint64_t done = 0;
@@ -936,7 +943,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
       if (!MoveFileExW(host_u82ws(stage_game).c_str(), host_u82ws(dst_base).c_str(),
                        MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
         ok = false;
-        err = "Cannot finalize install folder in LocalState\\games";
+        err = "Cannot finalize install folder in the games root";
       }
     }
   } else if (item.kind == "zip") {
@@ -963,7 +970,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
         if (!MoveFileExW(host_u82ws(stage_game).c_str(), host_u82ws(dst_base).c_str(),
                          MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
           ok = false;
-          err = "Cannot move extracted game to Xbox Library";
+          err = "Cannot move extracted game to the games root";
         }
       }
     }
@@ -983,7 +990,7 @@ void usb_install_worker(webxfer_usb_item item, std::string target_name,
       if (!MoveFileExW(host_u82ws(stage_iso).c_str(), host_u82ws(dst_iso).c_str(),
                        MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
         ok = false;
-        err = "Cannot save disc image to Xbox Library";
+        err = "Cannot save disc image to the games root";
       }
     }
   }
@@ -1169,6 +1176,12 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
   }
   std::string target = custom_name.empty() ? found.name : custom_name;
   if (!webxfer_sanitize_game_name(target, &target)) target = found.name;
+  std::string dest_path, why;
+  if (!validate_install_destination(g_games_dir, target, &dest_path, &why)) {
+    g_usb_copy_active.store(false);
+    ui_toast(host_u82ws("Cannot install " + target + ": " + why), 3.2f);
+    return false;
+  }
 
   winrt::Windows::Storage::StorageFolder bfolder{nullptr};
   winrt::Windows::Storage::StorageFile bfile{nullptr};
@@ -1180,7 +1193,13 @@ bool start_install_by_id(const std::string& item_id, const std::string& custom_n
     if (itfi != g_usb_broker_files.end()) bfile = itfi->second;
   }
 
-  ui_toast(host_u82ws("Downloading " + target + " from USB to Xbox SSD…"), 3.0f);
+  {
+    const std::string line = "usb install: " + target + " -> " + dest_path +
+                             " (" + install_target_label(g_games_dir) + ")";
+    log_line(line.c_str());
+  }
+  ui_toast(host_u82ws("Installing " + target + " to " +
+                      install_target_label(g_games_dir) + "…"), 3.0f);
   try {
     std::thread(usb_install_worker, found, target, bfolder, bfile).detach();
     return true;

@@ -31,6 +31,7 @@
 #include "launch_verdict.h"
 #include "launch_failure.h"
 #include "launch_guard.h"
+#include "install_target.h"
 #ifdef TIRAMISU_UWP_HOST
   #include "cover_art.h"
   #include "telemetry.h"
@@ -3196,7 +3197,29 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       volumes = g_external_storage;
       broker_status = g_storage_broker_status;
     }
-    std::string json = "{\"broker_status\":\"" + json_escape(broker_status) + "\",\"volumes\":[";
+    std::string internal_games, internal_incoming;
+    {
+      std::lock_guard<std::mutex> lock(g_mu);
+      internal_games = g_games_dir;
+      internal_incoming = g_incoming;
+    }
+    uint64_t internal_total = 0, internal_free = 0;
+#ifdef _WIN32
+    if (!internal_games.empty()) {
+      ULARGE_INTEGER avail{}, total{}, free_b{};
+      if (GetDiskFreeSpaceExA(internal_games.c_str(), &avail, &total, &free_b)) {
+        internal_total = total.QuadPart;
+        internal_free = avail.QuadPart;
+      }
+    }
+#endif
+    std::string json = "{\"internal\":{\"games_dir\":\"" +
+        json_escape(internal_games) + "\",\"incoming_dir\":\"" +
+        json_escape(internal_incoming) + "\",\"label\":\"" +
+        json_escape(install_target_label(internal_games)) +
+        "\",\"total_bytes\":" + std::to_string(internal_total) +
+        ",\"free_bytes\":" + std::to_string(internal_free) +
+        "},\"broker_status\":\"" + json_escape(broker_status) + "\",\"volumes\":[";
     bool first = true;
     for (const auto& volume : volumes) {
       if (!first) json += ',';
@@ -4817,8 +4840,9 @@ bool webxfer_extract_zip_to_dir(const std::string& zip_path, const std::string& 
   return ok;
 }
 
-bool webxfer_import_portal_zip(const std::string& local_state,
-                               const std::string& filename, std::string* note) {
+bool webxfer_import_portal_zip_to(const std::string& local_state,
+                                  const std::string& games_dir,
+                                  const std::string& filename, std::string* note) {
   std::string relative, game;
   if (!sanitize_rel_path(filename, XFER_SEP, &relative) || relative != filename ||
       relative.find(XFER_SEP) != std::string::npos || relative.size() <= 4 ||
@@ -4829,18 +4853,29 @@ bool webxfer_import_portal_zip(const std::string& local_state,
   }
 
   const std::string sep(1, XFER_SEP);
-  const std::string games = local_state + sep + "games";
+  const std::string games =
+      games_dir.empty() ? (local_state + sep + "games") : games_dir;
   const std::string drop = local_state + sep + kPortalGamesFolder;
-  const std::string dest = games + sep + game;
-  if (dir_exists(dest) || dir_exists(drop + sep + game)) {
+  std::string dest;
+  std::string why;
+  if (!validate_install_destination(games, game, &dest, &why)) {
+    *note = "Invalid install target: " + why;
+    return false;
+  }
+  const std::string dest_dir_exists =
+      games + sep + game;
+  if (dir_exists(dest) || dir_exists(dest_dir_exists) || dir_exists(drop + sep + game)) {
     *note = "A game with that name already exists";
     return false;
   }
 
   // Keep the game's name at the end of the staging path for ZIP unwrapping.
+  // Stage on the destination volume so a large ZIP never fills LocalState/U:.
+  const std::string staging_root = install_incoming_dir(games);
   const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-  const std::string stage = local_state + sep + "incoming" + sep +
-                            "portal-" + std::to_string(stamp);
+  const std::string stage = (staging_root.empty() ? (local_state + sep + "incoming")
+                                                  : staging_root) +
+                            sep + "portal-" + std::to_string(stamp);
   const std::string source = stage + sep + game;
   mkdirs(source);
   std::string exe;
@@ -4855,6 +4890,7 @@ bool webxfer_import_portal_zip(const std::string& local_state,
   }
   if (ok) {
     mkdirs(games);
+    mkdirs(staging_root);
 #ifdef _WIN32
     ok = MoveFileExA(source.c_str(), dest.c_str(), 0) != 0;
 #else
@@ -4866,7 +4902,7 @@ bool webxfer_import_portal_zip(const std::string& local_state,
   {
     std::lock_guard<std::mutex> lock(g_mu);
     if (ok) {
-      g.last_upload = game + " from Device Portal";
+      g.last_upload = game + " from Device Portal (" + install_target_label(games) + ")";
       g.last_error.clear();
       g.rescan_game.clear();
       g.rescan_requested = true;
@@ -4875,6 +4911,11 @@ bool webxfer_import_portal_zip(const std::string& local_state,
     }
   }
   return ok;
+}
+
+bool webxfer_import_portal_zip(const std::string& local_state,
+                               const std::string& filename, std::string* note) {
+  return webxfer_import_portal_zip_to(local_state, {}, filename, note);
 }
 
 bool webxfer_sanitize_game_name(const std::string& raw, std::string* out) {
@@ -4929,7 +4970,9 @@ void webxfer_set_network_games_dir(const std::string& path) {
 #endif
 }
 
-std::string webxfer_start_port(const std::string& local_state, unsigned short port) {
+std::string webxfer_start_port_ex(const std::string& local_state, unsigned short port,
+                                  const std::string& games_dir,
+                                  const std::string& incoming_dir) {
   webxfer_shutdown();
 #ifdef _WIN32
   WSADATA wsa{};
@@ -4945,8 +4988,19 @@ std::string webxfer_start_port(const std::string& local_state, unsigned short po
     reset_web_controls();
     g_local_state_dir = local_state;
     const std::string sep(1, XFER_SEP);
-    g_games_dir = local_state + sep + "games";
-    g_incoming = local_state + sep + "incoming";
+    const auto storage = choose_install_storage(local_state, games_dir);
+    std::string games = storage.games_dir;
+    std::string why;
+    if (!validate_install_root(games, &why)) {
+      const std::string fallback = local_state + sep + "games";
+      log_line(("webxfer: install target rejected (" + why + "), using " +
+                fallback).c_str());
+      games = fallback;
+    }
+    const std::string incoming =
+        incoming_dir.empty() ? install_incoming_dir(games) : incoming_dir;
+    g_games_dir = games;
+    g_incoming = incoming.empty() ? (local_state + sep + "incoming") : incoming;
     mkdirs(g_games_dir);
     mkdirs(local_state + sep + kPortalGamesFolder);
     mkdirs(g_incoming);
@@ -5004,9 +5058,19 @@ std::string webxfer_start_port(const std::string& local_state, unsigned short po
   return url;
 }
 
-std::string webxfer_start(const std::string& local_state, int display_w) {
+std::string webxfer_start_port(const std::string& local_state, unsigned short port) {
+  return webxfer_start_port_ex(local_state, port, {}, {});
+}
+
+std::string webxfer_start_with_storage(const std::string& local_state, int display_w,
+                                       const std::string& games_dir,
+                                       const std::string& incoming_dir) {
   (void)display_w;
-  return webxfer_start_port(local_state, 9127);
+  return webxfer_start_port_ex(local_state, 9127, games_dir, incoming_dir);
+}
+
+std::string webxfer_start(const std::string& local_state, int display_w) {
+  return webxfer_start_with_storage(local_state, display_w, {}, {});
 }
 
 bool webxfer_find_game(const char* name, char* out_exe, size_t cap,

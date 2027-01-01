@@ -55,6 +55,11 @@ bool webxfer_sanitize_game_name(const std::string& raw, std::string* out);
 // Extract one completed Device Portal ZIP and publish it without replacing a game.
 bool webxfer_import_portal_zip(const std::string& local_state,
                                const std::string& filename, std::string* note);
+// Same import, but publish into an explicit games root (e.g. D: Dev Drive)
+// with staging on the same volume as that root.
+bool webxfer_import_portal_zip_to(const std::string& local_state,
+                                  const std::string& games_dir,
+                                  const std::string& filename, std::string* note);
 
 struct webxfer_state {
   bool running = false;
@@ -88,8 +93,18 @@ int webxfer_score_ipv4(const char* dotted);
 // Start the listener on default port 9127; returns http://<lan-ip>:9127.
 std::string webxfer_start(const std::string& local_state, int display_w);
 
+// Start with an explicit games root and staging directory (issue #28: internal
+// D: Dev Drive alongside LocalState/U:). Empty paths fall back to
+// <local_state>\games and the sibling incoming directory.
+std::string webxfer_start_with_storage(const std::string& local_state, int display_w,
+                                       const std::string& games_dir,
+                                       const std::string& incoming_dir);
+
 // Start listener on a specific port (0 = OS ephemeral port for tests).
 std::string webxfer_start_port(const std::string& local_state, unsigned short port);
+std::string webxfer_start_port_ex(const std::string& local_state, unsigned short port,
+                                  const std::string& games_dir,
+                                  const std::string& incoming_dir);
 
 // Poll from the host loop: consume launch / stop / rescan requests.
 bool webxfer_poll_launch(std::string* out_name);

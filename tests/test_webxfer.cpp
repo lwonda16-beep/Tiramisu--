@@ -1154,6 +1154,69 @@ int main() {
           "POST /api/settings?game=... forces FG off per game");
   }
 
+  // Issue #28: internal storage install root (D: Dev Drive style) is wired
+  // through the transfer server instead of always using LocalState/games.
+  {
+    char tmpl2[] = "/tmp/tiramisu_webxfer_int_XXXXXX";
+    char* tmp2 = mkdtemp(tmpl2);
+    CHECK(tmp2 != nullptr, "Created temp internal storage LocalState directory");
+    if (tmp2) {
+      const std::string root2 = tmp2;
+      const std::string int_games =
+          root2 + "/DevelopmentFiles/TiramisuGames";
+      const std::string int_incoming =
+          root2 + "/DevelopmentFiles/TiramisuIncoming";
+      const std::string mk = "mkdir -p '" + int_games + "'";
+      (void)system(mk.c_str());
+
+      const std::string url2 =
+          longan::webxfer_start_port_ex(root2, 0, int_games, "");
+      const unsigned short port2 = longan::webxfer_port();
+      CHECK(!url2.empty() && port2 > 0,
+            "webxfer starts with an explicit internal games root");
+
+      const std::string st = http_req(port2, "GET", "/api/storage", "");
+      CHECK(st.find("\"games_dir\":\"" + int_games + "\"") != std::string::npos &&
+                st.find("\"incoming_dir\":\"" + int_incoming + "\"") !=
+                    std::string::npos,
+            "/api/storage reports the internal games root and same-volume staging");
+
+      const std::string up = http_req(
+          port2, "PUT", "/api/upload-file?game=InternalTitle&rel=InternalTitle.exe",
+          "MZ_INTERNAL");
+      CHECK(up.find("200 OK") != std::string::npos &&
+                read_str_file(int_games + "/InternalTitle/InternalTitle.exe") ==
+                    "MZ_INTERNAL" &&
+                !file_exists(root2 + "/games/InternalTitle/InternalTitle.exe"),
+            "LAN upload installs into the internal games root, not LocalState/games");
+
+      const std::string drop = root2 + "/" + longan::kPortalGamesFolder;
+      (void)system(("mkdir -p '" + drop + "'").c_str());
+      const std::string zip = drop + "/DropInternal.zip";
+      mz_zip_archive writer{};
+      const char* bytes = "MZ_DROP_INTERNAL";
+      const bool created =
+          mz_zip_writer_init_file(&writer, zip.c_str(), 0) &&
+          mz_zip_writer_add_mem(&writer, "DropInternal/DropInternal.exe", bytes,
+                                strlen(bytes), 0) &&
+          mz_zip_writer_finalize_archive(&writer);
+      mz_zip_writer_end(&writer);
+      std::string note;
+      CHECK(created &&
+                longan::webxfer_import_portal_zip_to(root2, int_games,
+                                                      "DropInternal.zip", &note) &&
+                read_str_file(int_games + "/DropInternal/DropInternal.exe") == bytes &&
+                !file_exists(root2 + "/games/DropInternal/DropInternal.exe"),
+            "Device Portal ZIP publishes into the internal games root");
+      CHECK(file_exists(int_incoming),
+            "internal staging directory was created on the D: side");
+
+      longan::webxfer_shutdown();
+      const std::string cmd2 = "rm -rf " + root2;
+      (void)system(cmd2.c_str());
+    }
+  }
+
   longan::webxfer_shutdown();
   std::string cmd = "rm -rf " + root;
   (void)system(cmd.c_str());

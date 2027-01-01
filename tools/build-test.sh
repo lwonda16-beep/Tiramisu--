@@ -1130,6 +1130,7 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_webxfer.cpp src/host/webxfer.cpp src/host/launch_verdict.cpp \
   src/host/launch_failure.cpp src/host/launch_guard.cpp \
   src/host/settings.cpp src/host/mod_manager.cpp \
+  src/host/install_target.cpp \
   src/host/update_check.cpp \
   "$out/wx_miniz.o" "$out/wx_miniz_tdef.o" "$out/wx_miniz_tinfl.o" "$out/wx_miniz_zip.o" \
   -lpthread -o "$out/test_webxfer"
@@ -1688,6 +1689,14 @@ clang++ -std=c++20 -O2 -Wall -no-pie   tests/test_fna3d_host_persist.cpp   -o "$
 #         The driver is Windows-only, so the guard parses the real source.
 clang++ -std=c++20 -O2 -Wall -no-pie   tests/test_fna3d_present_count.cpp   -o "$out/test_fna3d_present_count"
 "$out/test_fna3d_present_count" third_party/fna3d-src/src/FNA3D_Driver_D3D11.c third_party/fna3d-src/include/FNA3D.h
+
+# --- 62b. Internal-drive install target selection & validation (issue #28):
+#         same-volume staging for D: Dev Drive and U: LocalState, root/game
+#         name validation, and pure space-budget checks.
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie \
+  tests/test_install_target.cpp src/host/install_target.cpp \
+  -o "$out/test_install_target"
+"$out/test_install_target"
 
 # --- 63. Dev Mode D: drive games storage (issue #21): the D: games root
 #         is D:\DevelopmentFiles\TiramisuGames, pick_games_root prefers

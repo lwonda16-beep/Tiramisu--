@@ -31,7 +31,8 @@ uint64_t combine_words(DWORD high, DWORD low) {
   return (static_cast<uint64_t>(high) << 32) | low;
 }
 
-void scan_portal_drop(const std::string& local_state, const std::string& drop_dir) {
+void scan_portal_drop(const std::string& local_state, const std::string& drop_dir,
+                      const std::string& games_dir) {
   WIN32_FIND_DATAW entry{};
   HANDLE list = FindFirstFileW((host_u82ws(drop_dir) + L"\\*").c_str(), &entry);
   if (list == INVALID_HANDLE_VALUE) return;
@@ -70,7 +71,7 @@ void scan_portal_drop(const std::string& local_state, const std::string& drop_di
     std::string note;
     if (still_stable) {
       attempted[name] = stamp;
-      installed = webxfer_import_portal_zip(local_state, name, &note);
+      installed = webxfer_import_portal_zip_to(local_state, games_dir, name, &note);
     }
     CloseHandle(source);
     if (still_stable) {
@@ -94,15 +95,16 @@ void scan_portal_drop(const std::string& local_state, const std::string& drop_di
 
 }  // namespace
 
-void portal_drop_poll(const std::string& local_state, const std::string& drop_dir) {
+void portal_drop_poll(const std::string& local_state, const std::string& drop_dir,
+                      const std::string& games_dir) {
   static ULONGLONG next_scan = 0;
   const ULONGLONG now = GetTickCount64();
   if (drop_dir.empty() || now < next_scan || scanning.exchange(true)) return;
   next_scan = now + 5000;
   try {
-    std::thread([local_state, drop_dir] {
+    std::thread([local_state, drop_dir, games_dir] {
       try {
-        scan_portal_drop(local_state, drop_dir);
+        scan_portal_drop(local_state, drop_dir, games_dir);
       } catch (...) {
         log_line("portal: drop folder scan failed");
       }
