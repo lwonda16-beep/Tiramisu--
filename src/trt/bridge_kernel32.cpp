@@ -6821,6 +6821,14 @@ static void veh_snapshot_ordered(std::vector<void*>* out) {
   }
 }
 
+static bool veh_has_handlers() {
+  std::lock_guard<std::mutex> lk(g_veh_mu);
+  for (const veh_rec& rec : g_vehs) {
+    if (rec.active && rec.fn) return true;
+  }
+  return false;
+}
+
 // Vectored CONTINUE handlers (AddVectoredContinueHandler): run after an
 // exception has been handled and execution is about to resume — never on
 // the unhandled/terminate path. Separate list + cookie namespace
@@ -7110,6 +7118,29 @@ static void unblock_fault_signals(void) {
   sigaddset(&unblock, SIGTRAP);
   pthread_sigmask(SIG_UNBLOCK, &unblock, nullptr);
 }
+
+// Temporarily unblock the fault signals while guest VEH code runs, so a fault
+// inside a vectored handler (or its guest callees) can nest through the same
+// first-chance VEH chain instead of killing the process under the signal mask
+// the kernel installed for the outer handler. Restored on scope exit.
+struct fault_signal_unblock_scope {
+  sigset_t saved;
+  bool active = false;
+  fault_signal_unblock_scope() {
+    if (pthread_sigmask(SIG_SETMASK, nullptr, &saved) != 0) return;
+    sigset_t unblock;
+    sigemptyset(&unblock);
+    sigaddset(&unblock, SIGSEGV);
+    sigaddset(&unblock, SIGBUS);
+    sigaddset(&unblock, SIGILL);
+    sigaddset(&unblock, SIGFPE);
+    sigaddset(&unblock, SIGTRAP);
+    if (pthread_sigmask(SIG_UNBLOCK, &unblock, nullptr) == 0) active = true;
+  }
+  ~fault_signal_unblock_scope() {
+    if (active) pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+  }
+};
 
 __attribute__((naked, used)) void trt_restore_win64_context(const u8* ctx) {
   asm volatile(
@@ -7407,6 +7438,102 @@ bool page_readable(const void* p) {
   return (mbi.Protect & bad) == 0;
 }
 #endif
+
+// After an "unchanged context" EXCEPTION_CONTINUE_EXECUTION, decide whether
+// the guest made real progress by repairing the faulting page. A safepoint
+// handler that makes the polling page readable and returns CONTINUE_EXECUTION
+// keeps Rip/Rsp identical across every re-armed poll; that is progress, not a
+// livelock. Probe the protection relevant to the fault access kind.
+bool fault_page_accessible(u64 address, u32 access) {
+  if (!address) return false;
+#if defined(_WIN32)
+  MEMORY_BASIC_INFORMATION mbi{};
+  if (!::VirtualQuery((const void*)(uintptr_t)address, &mbi, sizeof(mbi)))
+    return false;
+  if (mbi.State != MEM_COMMIT) return false;
+  if ((mbi.Protect & PAGE_GUARD) || (mbi.Protect & 0xFFu) == PAGE_NOACCESS)
+    return false;
+  const DWORD p = mbi.Protect & 0xFFu;
+  if (access == 0u)
+    return (p & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                 PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                 PAGE_EXECUTE_WRITECOPY)) != 0;
+  if (access == 1u)
+    return (p & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE |
+                 PAGE_EXECUTE_WRITECOPY)) != 0;
+  if (access == 8u)
+    return (p & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                 PAGE_EXECUTE_WRITECOPY)) != 0;
+  return false;
+#elif defined(__linux__)
+  if (access == 0u) return page_readable((const void*)(uintptr_t)address);
+  const int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  char buf[4096];
+  char line[160];
+  size_t line_len = 0;
+  bool matched = false;
+  bool ok = false;
+  const uintptr_t target = (uintptr_t)address;
+  while (!matched) {
+    const ssize_t n = ::read(fd, buf, sizeof(buf));
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (n == 0) break;
+    for (ssize_t i = 0; i < n && !matched; ++i) {
+      const char c = buf[i];
+      if (c != '\n') {
+        if (line_len + 1 < sizeof(line)) line[line_len++] = c;
+        continue;
+      }
+      line[line_len] = '\0';
+      line_len = 0;
+      size_t pos = 0;
+      auto parse_hex = [&](uintptr_t* out) {
+        bool any = false;
+        uintptr_t v = 0;
+        while (pos < sizeof(line) && line[pos]) {
+          const char h = line[pos];
+          int d = -1;
+          if (h >= '0' && h <= '9') d = h - '0';
+          else if (h >= 'a' && h <= 'f') d = h - 'a' + 10;
+          else if (h >= 'A' && h <= 'F') d = h - 'A' + 10;
+          if (d < 0) break;
+          v = (v << 4) | (uintptr_t)d;
+          any = true;
+          ++pos;
+        }
+        *out = v;
+        return any;
+      };
+      uintptr_t lo = 0, hi = 0;
+      if (!parse_hex(&lo) || pos >= sizeof(line) || line[pos] != '-')
+        continue;
+      ++pos;
+      if (!parse_hex(&hi) || pos >= sizeof(line) || line[pos] != ' ')
+        continue;
+      if (target < lo || target >= hi) continue;
+      const size_t ps = pos + 1;
+      if (ps + 3 >= sizeof(line)) continue;
+      matched = true;
+      const bool r = line[ps] == 'r';
+      const bool w = line[ps + 1] == 'w';
+      const bool x = line[ps + 2] == 'x';
+      if (access == 0u) ok = r;
+      else if (access == 1u) ok = w;
+      else if (access == 8u) ok = x;
+    }
+  }
+  ::close(fd);
+  return ok;
+#else
+  (void)address;
+  (void)access;
+  return false;
+#endif
+}
 bool ptr_in_guest_image(const void* p) {
   if (!p) return false;
   const uintptr_t v = (uintptr_t)p;
@@ -8085,7 +8212,7 @@ void* TRT_STDCALL trt_GetModuleHandleA(const char* name);
 
 static int dispatch_exception_ctx(trt_ex_record* ex, u8* ctx,
                                   bool allow_continue, bool from_signal) {
-  {
+  if (eh_trace_enabled()) {
     char dm[128];
     snprintf(dm, sizeof(dm), "  [deh] start code=0x%x addr=0x%llx\n", ex->code, (unsigned long long)ex->address);
     ssize_t w = ::write(2, dm, strlen(dm)); (void)w;
@@ -8099,14 +8226,14 @@ static int dispatch_exception_ctx(trt_ex_record* ex, u8* ctx,
   trt_ex_pointers ep = {(u64)(uintptr_t)ex, (u64)(uintptr_t)ctx};
   std::vector<void*> vehs;
   veh_snapshot_ordered(&vehs);
-  {
+  if (eh_trace_enabled()) {
     char dm[64];
     snprintf(dm, sizeof(dm), "  [deh] vehs count=%zu\n", vehs.size());
     ssize_t w = ::write(2, dm, strlen(dm)); (void)w;
   }
   for (size_t vi = 0; vi < vehs.size(); ++vi) {
     void* vfn = vehs[vi];
-    {
+    if (eh_trace_enabled()) {
       trt_image* mimg = trt_images_find("mono.dll");
       void* mbase = mimg ? trt_images_handle(mimg) : nullptr;
       char dm[160];
@@ -8115,7 +8242,7 @@ static int dispatch_exception_ctx(trt_ex_record* ex, u8* ctx,
       ssize_t w = ::write(2, dm, strlen(dm)); (void)w;
     }
     const i32 vres = (i32)trt_call_guest(vfn, (u64)(uintptr_t)&ep, 0, 0, 0);
-    {
+    if (eh_trace_enabled()) {
       char dm[128];
       snprintf(dm, sizeof(dm), "  [deh] veh[%zu] returned %d\n", vi, vres);
       ssize_t w = ::write(2, dm, strlen(dm)); (void)w;
@@ -8308,9 +8435,10 @@ extern "C" int trt_dispatch_hw_fault(int sig, void* siginfo_v, void* uctx_v) {
     if (access == 8u && trt_va_try_promote_rx(fault_addr)) return 1;
     if (access == 1u && trt_va_try_demote_rw_at(fault_addr, rip)) return 1;
   }
-  if (!is_guest_exec_pc(rip)) return 0;
+  const bool guest_pc = is_guest_exec_pc(rip);
+  if (!guest_pc && t_hw_fault_depth == 0 && !veh_has_handlers()) return 0;
 
-  if (sig == SIGSEGV &&
+  if (sig == SIGSEGV && page_readable((const void*)(uintptr_t)rip) &&
       ((const u8*)(uintptr_t)rip)[0] == 0xCDu &&
       ((const u8*)(uintptr_t)rip)[1] == 0x29u) {
     char ff[128];
@@ -8370,17 +8498,27 @@ extern "C" int trt_dispatch_hw_fault(int sig, void* siginfo_v, void* uctx_v) {
     ctx_set_gpr(ctx, r, (u64)uc->uc_mcontext.gregs[k_uc_regs[r]]);
   }
   if (uc->uc_mcontext.fpregs) {
-    for (u8 x = 0; x < 16; ++x) {
-      memcpy(ctx_xmm(ctx, x), &uc->uc_mcontext.fpregs->_xmm[x], 16);
-    }
+    // Linux fpstate is the FXSAVE layout; Win64 FltSave starts at 0x100 and
+    // shares the same 512-byte layout (x87 ST0..7 at +0x20, XMM0..15 at
+    // +0xA0, MXCSR at +0x18). Copy the whole block so x87 + XMM round-trip.
+    memcpy(ctx + 0x100, uc->uc_mcontext.fpregs, 0x200);
   }
 
-  ++t_hw_fault_depth;
-  const int handled = dispatch_exception_ctx(&ex, ctx, true, true);
-  --t_hw_fault_depth;
+  int handled = 0;
+  {
+    fault_signal_unblock_scope sig_scope;
+    ++t_hw_fault_depth;
+    handled = dispatch_exception_ctx(&ex, ctx, true, true);
+    --t_hw_fault_depth;
+  }
   if (handled) {
     const u64 stack = (u64)uc->uc_mcontext.gregs[REG_RSP];
-    if (ctx_rip(ctx) != rip || ctx_gpr(ctx, 4) != stack) {
+    const bool progressed =
+        ctx_rip(ctx) != rip || ctx_gpr(ctx, 4) != stack ||
+        (ex.code == 0xC0000005u &&
+         fault_page_accessible((u64)(uintptr_t)si->si_addr,
+                               static_cast<u32>(ex.info[0])));
+    if (progressed) {
       t_fault_retry = {};
     } else if (guest_fault_retry_exhausted(rip, stack, (u64)(uintptr_t)si->si_addr,
                                             ex.code, static_cast<u32>(ex.info[0]))) {
@@ -8394,9 +8532,7 @@ extern "C" int trt_dispatch_hw_fault(int sig, void* siginfo_v, void* uctx_v) {
     uc->uc_mcontext.gregs[REG_RIP] = (greg_t)ctx_rip(ctx);
     uc->uc_mcontext.gregs[REG_EFL] = (greg_t)ctx_eflags(ctx);
     if (uc->uc_mcontext.fpregs) {
-      for (u8 x = 0; x < 16; ++x) {
-        memcpy(&uc->uc_mcontext.fpregs->_xmm[x], ctx_xmm(ctx, x), 16);
-      }
+      memcpy(uc->uc_mcontext.fpregs, ctx + 0x100, 0x200);
     }
     return 1;
   }
@@ -8835,11 +8971,15 @@ extern "C" int TRT_STDCALL trt_dispatch_win32_exception(void* ep_v) {
     return -1;
   if (access_fault && access == 8 && trt_va_try_promote_rx(address)) return -1;
   if (access_fault && access == 1 && trt_va_try_demote_rw_at(address, pc)) return -1;
-  if (!is_guest_exec_pc((u64)(uintptr_t)record->ExceptionAddress))
+  if (!is_guest_exec_pc((u64)(uintptr_t)record->ExceptionAddress) &&
+      !veh_has_handlers())
     return 0;
   const u64 stack = context ? context->Rsp : 0;
   const int result = trt_run_guest_veh(ep_v);
-  if (result != -1 || !access_fault || context->Rip != pc || context->Rsp != stack) {
+  const bool progressed =
+      result != -1 || !access_fault || context->Rip != pc || context->Rsp != stack ||
+      fault_page_accessible(address, access);
+  if (progressed) {
     t_fault_retry = {};
   } else if (guest_fault_retry_exhausted(pc, stack, address, record->ExceptionCode, access)) {
     boot_log("kernel32: repeated guest access violation made no progress");
