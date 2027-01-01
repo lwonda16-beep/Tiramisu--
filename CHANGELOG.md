@@ -29,6 +29,21 @@
   `sampler2DArray` declarations with stage-correct `texelFetch` lowering.
   Covered by new Love2D/Balatro, Godot 3 GLES3, Cocos2d-x and sampler-fetch
   cases in `tests/test_opengl.cpp` (`test_opengl`: 204 passed, 0 failed).
+- **Input (FPS):** cursor-locked `pad2kbm` mouse-look now feeds Unity FPS
+  games correctly. While the guest hides the pointer (`ShowCursor(FALSE)`) or
+  pins it with a degenerate 1x1 `ClipCursor` rect, `WM_INPUT` relative deltas
+  from the right thumbstick stay exact at the screen edge, the virtual cursor
+  roams the desktop so `GetCursorPos`-based look still advances, an absolute
+  `PointerMoved` applies as relative motion instead of snapping aim back, and a
+  `SetCursorPos(center)` recenter injects neither a delta nor a `WM_INPUT`
+  spike. A normal `ClipCursor` to a real window rect still clamps as Windows
+  does, so menus keep working. Offline regression tests cover the pinned-lock,
+  recenter, and unlock transitions.
+- **Title presets:** added a built-in ULTRAKILL preset (Steam AppID 1229490,
+  Unity Mono x64 D3D11) that selects `pad2kbm` — native controller menu
+  navigation is broken in ULTRAKILL, so the pad must drive the cursor-locked
+  raw-mouse look — and caps the guest at 60 FPS. Also matches the
+  `ULTRAKILL Demo` folder name.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`

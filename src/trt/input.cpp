@@ -154,6 +154,41 @@ static void clamp_to_clip(int* x, int* y) {
   else if (*y >= g_clip_b) *y = g_clip_b - 1;
 }
 
+// FPS look mode: the guest either hides the pointer (ShowCursor(FALSE)) or
+// pins it with a degenerate ClipCursor rect (the classic 1x1 centre trap).
+// A normal ClipCursor to a real window rect still clamps absolute moves, as
+// Windows does; only a pinned rect or a hidden cursor switches to relative
+// look. Matches trt_cursor_snapshot()'s "pinned" test.
+static bool cursor_pinned() {
+  return g_clip_active &&
+         (g_clip_r - g_clip_l <= 1 || g_clip_b - g_clip_t <= 1);
+}
+static bool cursor_locked() { return g.cursor_hidden || cursor_pinned(); }
+
+static void clamp_cursor_to_desktop(int* x, int* y) {
+  const int w = g.dw ? g.dw : 1920;
+  const int h = g.dh ? g.dh : 1080;
+  if (*x < 0) *x = 0;
+  else if (*x >= w) *x = w - 1;
+  if (*y < 0) *y = 0;
+  else if (*y >= h) *y = h - 1;
+}
+
+static void clamp_cursor_to_bounds(int* x, int* y) {
+  if (g_clip_active && g_clip_r > g_clip_l && g_clip_b > g_clip_t) {
+    clamp_to_clip(x, y);
+    return;
+  }
+  clamp_cursor_to_desktop(x, y);
+}
+
+// Mouse-look stream clamp: a pinned 1x1 lock exists only to hide the OS
+// pointer, so let look roam the desktop; a normal window clip still clamps.
+static void clamp_look_cursor(int* x, int* y) {
+  if (cursor_pinned()) clamp_cursor_to_desktop(x, y);
+  else clamp_cursor_to_bounds(x, y);
+}
+
 static void sync_modifier_vk(u16 vk, bool down, u16 scan, u8 extended) {
   static constexpr struct { u16 gen; u16 left; u16 right; } kMods[] = {
       {0x10 /*VK_SHIFT*/,   0xA0 /*VK_LSHIFT*/,   0xA1 /*VK_RSHIFT*/},
@@ -333,18 +368,18 @@ void trt_input_mouse_delta_raw(i32 dx, i32 dy) {
   g.rdy = dy;
   g.dx_acc += dx;  // GetCursorPos-based games + WM_MOUSEMOVE keep working
   g.dy_acc += dy;
-  const int w = g.dw ? g.dw : 1920;
-  const int h = g.dh ? g.dh : 1080;
   g.mx += dx;
   g.my += dy;
-  if (g_clip_active && g_clip_r > g_clip_l && g_clip_b > g_clip_t) {
-    clamp_to_clip(&g.mx, &g.my);
-  } else {
-    if (g.mx < 0) g.mx = 0; else if (g.mx >= w) g.mx = w - 1;
-    if (g.my < 0) g.my = 0; else if (g.my >= h) g.my = h - 1;
-  }
+  // A pinned 1x1 lock exists only to hide the OS pointer. If the virtual
+  // cursor were clamped to it too, a GetCursorPos-based Unity FPS would see
+  // zero mouse-look after the first frame. Let the look stream roam the
+  // desktop; SetCursorPos(center) still re-centres it, exactly like Windows.
+  clamp_look_cursor(&g.mx, &g.my);
   g.mouse_init = true;
-  // synthesize WM_INPUT for engines on the Raw Input path
+  // Raw relative deltas stay exact while the cursor is locked/hidden:
+  // clipping moves the OS pointer, never the mouse-look stream. Pad2kbm
+  // feeds the right thumbstick through here, so FPS aim must not see the
+  // edge-clamped cursor position below.
   if (g.raw_mouse_reg) trt_raw_post_mouse(dx, dy, 0, 0);
   if (dx || dy) post_mouse_move_locked();
 }
@@ -395,14 +430,17 @@ bool trt_input_get_clip_rect(i32* left, i32* top, i32* right, i32* bottom) {
 void trt_input_pointer_move(int x, int y, bool suppress_delta) {
   std::lock_guard<std::recursive_mutex> lk(g_input_mu);
   note_input_locked();
+  int dx = 0, dy = 0;
+  bool relative = false;
   if (!suppress_delta) {
     if (!g.abs_init) {
       g.abs_init = true;
       g.last_abs_x = x;
       g.last_abs_y = y;
     } else {
-      const int dx = x - g.last_abs_x;
-      const int dy = y - g.last_abs_y;
+      dx = x - g.last_abs_x;
+      dy = y - g.last_abs_y;
+      relative = true;
       g.dx_acc += dx;
       g.dy_acc += dy;
       if (g.raw_mouse_reg && (dx || dy)) trt_raw_post_mouse(dx, dy, 0, 0);
@@ -414,9 +452,30 @@ void trt_input_pointer_move(int x, int y, bool suppress_delta) {
     g.last_abs_y = y;
     g.abs_init = true;
   }
-  // When hardware raw mouse stream owns a locked/hidden cursor, do not snap
-  // g.mx/g.my back to screen-edge PointerMoved coordinates.
-  if (suppress_delta && (g_clip_active || g.cursor_hidden)) {
+  // Snapshots (UWP raw-mouse dedup) never own the lock path: while the
+  // guest hides or clips its cursor, do not snap g.mx back to the host
+  // PointerMoved coordinate.
+  if (suppress_delta && (g_clip_active || g.cursor_hidden)) return;
+  // A non-snapshot absolute move under an FPS lock describes the host
+  // desktop, not the guest's recentered virtual cursor. Apply only the
+  // relative motion so a SetCursorPos(center) warp cannot snap aim back or
+  // inject a delta spike. A normal (non-pinned) clip still clamps below.
+  if (cursor_locked()) {
+    if (!g.mouse_init) {
+      g.mouse_init = true;
+      int cx = x, cy = y;
+      clamp_cursor_to_bounds(&cx, &cy);
+      g.mx = cx;
+      g.my = cy;
+      post_mouse_move_locked();
+      return;
+    }
+    if (relative && (dx || dy)) {
+      g.mx += dx;
+      g.my += dy;
+      clamp_look_cursor(&g.mx, &g.my);
+      post_mouse_move_locked();
+    }
     return;
   }
   clamp_to_clip(&x, &y);

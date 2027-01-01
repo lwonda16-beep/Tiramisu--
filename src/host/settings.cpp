@@ -1200,6 +1200,14 @@ std::string settings_title_preset_ini(uint32_t app_id, const std::string& title_
            "frame_rate_cap=60\n";
   }
 
+  // 26. ULTRAKILL (AppID 1229490, Unity Mono x64 D3D11)
+  // Native controller menu navigation is broken, so pad2kbm drives the
+  // cursor-locked raw-mouse look stream; cap the guest at 60 FPS.
+  if (app_id == 1229490 || contains("ultrakill")) {
+    return "default_input=pad2kbm\n"
+           "frame_rate_cap=60\n";
+  }
+
   return "";
 }
 
