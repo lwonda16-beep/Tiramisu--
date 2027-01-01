@@ -1,0 +1,1300 @@
+diff --git a/src/gallium/auxiliary/driver_ddebug/dd_util.c b/src/gallium/auxiliary/driver_ddebug/dd_util.c
+index 0d660ab..6ab323d 100644
+--- a/src/gallium/auxiliary/driver_ddebug/dd_util.c
++++ b/src/gallium/auxiliary/driver_ddebug/dd_util.c
+@@ -63,7 +63,12 @@ dd_get_debug_filename_and_mkdir(char *buf, size_t buflen, bool verbose)
+    if (os_mkdir(dir, 0774) && errno != EEXIST)
+       fprintf(stderr, "dd: can't create a directory (%i)\n", errno);
+ 
+-   snprintf(buf, buflen, "%s/%s_%u_%08u", dir, proc_name, (unsigned int)getpid(),
++#if defined(_WIN32) && defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   unsigned int dd_pid = (unsigned int)GetCurrentProcessId();
++#else
++   unsigned int dd_pid = (unsigned int)getpid();
++#endif
++   snprintf(buf, buflen, "%s/%s_%u_%08u", dir, proc_name, dd_pid,
+             (unsigned int)p_atomic_inc_return(&index) - 1);
+ 
+    if (verbose)
+diff --git a/src/gallium/auxiliary/rtasm/rtasm_execmem.c b/src/gallium/auxiliary/rtasm/rtasm_execmem.c
+index 82c4d2f..9eb02da 100644
+--- a/src/gallium/auxiliary/rtasm/rtasm_execmem.c
++++ b/src/gallium/auxiliary/rtasm/rtasm_execmem.c
+@@ -1,3 +1,8 @@
++#if defined(_WIN32) && defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#include "rtasm_execmem.h"
++void *rtasm_exec_malloc(size_t size) { (void)size; return NULL; }
++void rtasm_exec_free(void *addr) { (void)addr; }
++#else
+ /**************************************************************************
+  *
+  * Copyright (C) 1999-2005  Brian Paul   All Rights Reserved.
+@@ -168,4 +173,6 @@ rtasm_exec_free(void *addr)
+ }
+ 
+ 
++#endif
++
+ #endif
+diff --git a/src/gallium/drivers/d3d12/d3d12_bufmgr.cpp b/src/gallium/drivers/d3d12/d3d12_bufmgr.cpp
+index 81ff4d2..b0a3fc6 100644
+--- a/src/gallium/drivers/d3d12/d3d12_bufmgr.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_bufmgr.cpp
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "d3d12_bufmgr.h"
++#include "util/tiramisu_uwp_bridge.h"
+ #include "d3d12_context.h"
+ #include "d3d12_fence.h"
+ #include "d3d12_format.h"
+@@ -144,6 +145,8 @@ d3d12_bo_new(struct d3d12_screen *screen, uint64_t size, const pb_desc *pb_desc)
+       d3d12_evicted : d3d12_resident;
+ 
+    D3D12_HEAP_PROPERTIES heap_pris = GetCustomHeapProperties(dev, heap_type);
++   if (tiramisu_mesa_budget_charge(TIRAMISU_GPU_CLASS_BUFFER, size) != 0)
++      return NULL;
+    HRESULT hres = dev->CreateCommittedResource(&heap_pris,
+                                               heap_flags,
+                                               &res_desc,
+@@ -151,10 +154,19 @@ d3d12_bo_new(struct d3d12_screen *screen, uint64_t size, const pb_desc *pb_desc)
+                                               NULL,
+                                               IID_PPV_ARGS(&res));
+ 
+-   if (FAILED(hres))
++   if (FAILED(hres)) {
++      tiramisu_mesa_budget_discharge(TIRAMISU_GPU_CLASS_BUFFER, size);
+       return NULL;
++   }
+ 
+-   return d3d12_bo_wrap_res(screen, res, init_residency);
++   struct d3d12_bo *bo = d3d12_bo_wrap_res(screen, res, init_residency);
++   if (bo) {
++      bo->tiramisu_charged_bytes = size;
++      bo->tiramisu_charged_class = TIRAMISU_GPU_CLASS_BUFFER;
++   } else {
++      tiramisu_mesa_budget_discharge(TIRAMISU_GPU_CLASS_BUFFER, size);
++   }
++   return bo;
+ }
+ 
+ struct d3d12_bo *
+@@ -217,6 +229,10 @@ d3d12_bo_unreference(struct d3d12_bo *bo)
+          d3d12_destroy_context_state_table_entry(&bo->local_context_states[ctxid]);
+       }
+ 
++      if (bo->tiramisu_charged_bytes) {
++         tiramisu_mesa_budget_discharge(bo->tiramisu_charged_class, bo->tiramisu_charged_bytes);
++         bo->tiramisu_charged_bytes = 0;
++      }
+       FREE(bo);
+    }
+ }
+diff --git a/src/gallium/drivers/d3d12/d3d12_bufmgr.h b/src/gallium/drivers/d3d12/d3d12_bufmgr.h
+index cbb5a05..8595695 100644
+--- a/src/gallium/drivers/d3d12/d3d12_bufmgr.h
++++ b/src/gallium/drivers/d3d12/d3d12_bufmgr.h
+@@ -66,6 +66,8 @@ struct d3d12_bo {
+ 
+    struct list_head residency_list_entry;
+    uint64_t estimated_size;
++   uint64_t tiramisu_charged_bytes;
++   uint32_t tiramisu_charged_class;
+    int64_t last_used_timestamp;
+    uint64_t last_used_fence;
+    uint64_t last_used_periodic_notification_index;
+diff --git a/src/gallium/drivers/d3d12/d3d12_resource.cpp b/src/gallium/drivers/d3d12/d3d12_resource.cpp
+index 685a68b..fdbcbfe 100644
+--- a/src/gallium/drivers/d3d12/d3d12_resource.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_resource.cpp
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "d3d12_resource.h"
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ #include "d3d12_blit.h"
+ #include "d3d12_context.h"
+@@ -396,12 +397,19 @@ init_texture(struct d3d12_screen *screen,
+          if (templ->bind & PIPE_BIND_SHARED)
+             heap_flags |= D3D12_HEAP_FLAG_SHARED;
+ 
+-         hres = screen->dev->CreateCommittedResource(&heap_pris,
++         D3D12_RESOURCE_ALLOCATION_INFO rai = screen->dev->GetResourceAllocationInfo(0, 1, &desc);
++         uint64_t charge_bytes = rai.SizeInBytes ? (uint64_t)rai.SizeInBytes : 4096ull;
++         if (tiramisu_mesa_budget_charge(TIRAMISU_GPU_CLASS_TEXTURE, charge_bytes) != 0) {
++            hres = E_OUTOFMEMORY;
++         } else {
++            hres = screen->dev->CreateCommittedResource(&heap_pris,
+                                                      heap_flags,
+                                                      &desc,
+                                                      D3D12_RESOURCE_STATE_COMMON,
+                                                      NULL,
+                                                      IID_PPV_ARGS(&d3d12_res));
++            if (FAILED(hres)) tiramisu_mesa_budget_discharge(TIRAMISU_GPU_CLASS_TEXTURE, charge_bytes);
++         }
+       }
+    }
+    } while (hres == E_OUTOFMEMORY && d3d12_screen_reclaim_one(screen));
+@@ -432,6 +440,11 @@ init_texture(struct d3d12_screen *screen,
+    }
+ 
+    res->bo = d3d12_bo_wrap_res(screen, d3d12_res, init_residency);
++   if (res->bo && !heap) {
++      D3D12_RESOURCE_ALLOCATION_INFO rai_w = screen->dev->GetResourceAllocationInfo(0, 1, &desc);
++      res->bo->tiramisu_charged_bytes = rai_w.SizeInBytes ? (uint64_t)rai_w.SizeInBytes : 4096ull;
++      res->bo->tiramisu_charged_class = TIRAMISU_GPU_CLASS_TEXTURE;
++   }
+ 
+    return true;
+ }
+diff --git a/src/gallium/drivers/d3d12/d3d12_screen.cpp b/src/gallium/drivers/d3d12/d3d12_screen.cpp
+index 3f30c7a..05e98f8 100644
+--- a/src/gallium/drivers/d3d12/d3d12_screen.cpp
++++ b/src/gallium/drivers/d3d12/d3d12_screen.cpp
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "d3d12_screen.h"
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ #include "d3d12_bufmgr.h"
+ #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
+@@ -746,7 +747,7 @@ d3d12_flush_frontbuffer(struct pipe_screen * pscreen,
+       winsys->displaytarget_unmap(winsys, res->dt);
+    }
+ 
+-#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS)
++#if defined(_WIN32) && !defined(_GAMING_XBOX) && defined(HAVE_GALLIUM_D3D12_GRAPHICS) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP))
+    // WindowFromDC is Windows-only, and this method requires an HWND, so only use it on Windows
+    ID3D12SharingContract *sharing_contract;
+    if (SUCCEEDED(screen->cmdqueue->QueryInterface(IID_PPV_ARGS(&sharing_contract)))) {
+@@ -859,6 +860,12 @@ create_device(util_dl_library *d3d12_mod, IUnknown *adapter)
+ static ID3D12Device3 *
+ create_device(util_dl_library *d3d12_mod, IUnknown *adapter, ID3D12DeviceFactory *factory)
+ {
++   if (void *ext = tiramisu_mesa_get_external_device()) {
++      ID3D12Device3 *ext_dev3 = nullptr;
++      if (SUCCEEDED(static_cast<IUnknown *>(ext)->QueryInterface(IID_PPV_ARGS(&ext_dev3))))
++         return ext_dev3;
++   }
++
+ 
+ #ifdef _WIN32
+    if (d3d12_debug & D3D12_DEBUG_EXPERIMENTAL)
+@@ -1474,7 +1481,7 @@ try_find_d3d12core_next_to_self(char *path, DWORD path_arr_size)
+ }
+ #endif
+ 
+-#ifndef _GAMING_XBOX
++#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP))
+ static ID3D12DeviceFactory *
+ try_create_device_factory(util_dl_library *d3d12_mod)
+ {
+@@ -1577,6 +1584,10 @@ d3d12_init_screen_command_queue(struct d3d12_screen *screen, D3D12_COMMAND_QUEUE
+    } else
+ #endif
+    {
++      if (void *ext_q = tiramisu_mesa_get_external_cmdqueue()) {
++         if (SUCCEEDED(static_cast<IUnknown *>(ext_q)->QueryInterface(IID_PPV_ARGS(&screen->cmdqueue))))
++            return true;
++      }
+       if (FAILED(screen->dev->CreateCommandQueue(&queue_desc,
+                                                  IID_PPV_ARGS(&screen->cmdqueue))))
+          return false;
+@@ -1592,7 +1603,11 @@ d3d12_init_screen(struct d3d12_screen *screen, IUnknown *adapter)
+    // Device can be imported with d3d12_create_dxcore_screen_from_d3d12_device
+    if (!screen->dev) {
+ #ifndef _GAMING_XBOX
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       ID3D12DeviceFactory *factory = try_create_device_factory(screen->d3d12_mod);
++#else
++      ID3D12DeviceFactory *factory = nullptr;
++#endif
+ 
+ #if !MESA_DEBUG
+       if (d3d12_debug & D3D12_DEBUG_DEBUG_LAYER)
+diff --git a/src/gallium/frontends/wgl/gldrv.h b/src/gallium/frontends/wgl/gldrv.h
+index 829422c..cc170b6 100644
+--- a/src/gallium/frontends/wgl/gldrv.h
++++ b/src/gallium/frontends/wgl/gldrv.h
+@@ -26,6 +26,62 @@
+ 
+ #include <specstrings.h>
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#ifndef PFD_DOUBLEBUFFER
++#define PFD_DOUBLEBUFFER 0x00000001
++#define PFD_STEREO 0x00000002
++#define PFD_DRAW_TO_WINDOW 0x00000004
++#define PFD_DRAW_TO_BITMAP 0x00000008
++#define PFD_SUPPORT_GDI 0x00000010
++#define PFD_SUPPORT_OPENGL 0x00000020
++#define PFD_GENERIC_FORMAT 0x00000040
++#define PFD_NEED_PALETTE 0x00000080
++#define PFD_NEED_SYSTEM_PALETTE 0x00000100
++#define PFD_SWAP_EXCHANGE 0x00000200
++#define PFD_SWAP_COPY 0x00000400
++#define PFD_SWAP_LAYER_BUFFERS 0x00000800
++#define PFD_GENERIC_ACCELERATED 0x00001000
++#define PFD_TYPE_RGBA 0
++#define PFD_MAIN_PLANE 0
++#endif
++#ifndef WGL_SWAP_MAIN_PLANE
++#define WGL_SWAP_MAIN_PLANE 0x00000001
++#endif
++#ifndef TIRAMISU_UWP_LPD_DEFINED
++#define TIRAMISU_UWP_LPD_DEFINED
++typedef struct tagLAYERPLANEDESCRIPTOR {
++  WORD nSize; WORD nVersion; DWORD dwFlags; BYTE iPixelType; BYTE cColorBits;
++  BYTE cRedBits; BYTE cRedShift; BYTE cGreenBits; BYTE cGreenShift;
++  BYTE cBlueBits; BYTE cBlueShift; BYTE cAlphaBits; BYTE cAlphaShift;
++  BYTE cAccumBits; BYTE cAccumRedBits; BYTE cAccumGreenBits; BYTE cAccumBlueBits;
++  BYTE cAccumAlphaBits; BYTE cDepthBits; BYTE cStencilBits; BYTE cAuxBuffers;
++  BYTE iLayerPlane; BYTE bReserved; COLORREF crTransparent;
++} LAYERPLANEDESCRIPTOR, *PLAYERPLANEDESCRIPTOR, *LPLAYERPLANEDESCRIPTOR;
++typedef struct _WGLSWAP { HDC hdc; UINT uiFlags; } WGLSWAP, *PWGLSWAP, *LPWGLSWAP;
++#endif
++static inline int uwp_GetPixelFormat(HDC h) { (void)h; return 1; }
++static inline int uwp_DescribePixelFormat(HDC h, int i, UINT n, void *p) { (void)h; (void)i; (void)n; (void)p; return 1; }
++static inline BOOL uwp_SetPixelFormat(HDC h, int i, const void *p) { (void)h; (void)i; (void)p; return TRUE; }
++static inline HDC uwp_GetDC(HWND w) { return (HDC)w; }
++static inline int uwp_ReleaseDC(HWND w, HDC h) { (void)w; (void)h; return 1; }
++#ifndef GetPixelFormat
++#define GetPixelFormat uwp_GetPixelFormat
++#endif
++#ifndef DescribePixelFormat
++#define DescribePixelFormat uwp_DescribePixelFormat
++#endif
++#ifndef SetPixelFormat
++#define SetPixelFormat uwp_SetPixelFormat
++#endif
++#ifndef GetDC
++#define GetDC uwp_GetDC
++#endif
++#ifndef ReleaseDC
++#define ReleaseDC uwp_ReleaseDC
++#endif
++#endif
++
++
+ // Number of entries expected for various versions of OpenGL
+ #define OPENGL_VERSION_100_ENTRIES      306
+ #define OPENGL_VERSION_110_ENTRIES      336
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index 8a3363f..de8896b 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -28,6 +28,10 @@
+ #include "state_tracker/st_context.h"
+ 
+ #include <windows.h>
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++static inline HWND uwp_WindowFromDC(HDC h) { return (HWND)h; }
++#define WindowFromDC uwp_WindowFromDC
++#endif
+ 
+ #define WGL_WGLEXT_PROTOTYPES
+ 
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 26cbea2..978a593 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -28,6 +28,13 @@
+ #include "state_tracker/st_context.h"
+ 
+ #include <windows.h>
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#ifndef ENUM_CURRENT_SETTINGS
++#define ENUM_CURRENT_SETTINGS ((DWORD)-1)
++#endif
++static inline BOOL uwp_EnumDisplaySettingsA(LPCSTR a, DWORD b, void *c) { (void)a; (void)b; (void)c; return FALSE; }
++#define EnumDisplaySettings uwp_EnumDisplaySettingsA
++#endif
+ 
+ #include "glapi/glapi/glapi.h"
+ #include "util/u_debug.h"
+diff --git a/src/gallium/frontends/wgl/stw_ext_pbuffer.c b/src/gallium/frontends/wgl/stw_ext_pbuffer.c
+index d45a373..32b7234 100644
+--- a/src/gallium/frontends/wgl/stw_ext_pbuffer.c
++++ b/src/gallium/frontends/wgl/stw_ext_pbuffer.c
+@@ -1,3 +1,15 @@
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#include <windows.h>
++#include "GL/gl.h"
++#include "GL/wglext.h"
++#include "stw_framebuffer.h"
++struct stw_framebuffer *stw_pbuffer_create(const struct stw_pixelformat_info *pfi, int iWidth, int iHeight, struct pipe_frontend_screen *fscreen) { (void)pfi;(void)iWidth;(void)iHeight;(void)fscreen; return 0; }
++HPBUFFERARB WINAPI wglCreatePbufferARB(HDC a, int b, int c, int d, const int *e) { (void)a;(void)b;(void)c;(void)d;(void)e; return 0; }
++HDC WINAPI wglGetPbufferDCARB(HPBUFFERARB a) { (void)a; return 0; }
++int WINAPI wglReleasePbufferDCARB(HPBUFFERARB a, HDC b) { (void)a;(void)b; return 0; }
++BOOL WINAPI wglDestroyPbufferARB(HPBUFFERARB a) { (void)a; return FALSE; }
++BOOL WINAPI wglQueryPbufferARB(HPBUFFERARB a, int b, int *c) { (void)a;(void)b;(void)c; return FALSE; }
++#else
+ /**************************************************************************
+  * 
+  * Copyright 2010 VMware, Inc.
+@@ -372,3 +384,5 @@ wglQueryPbufferARB(HPBUFFERARB hPbuffer,
+       return false;
+    }
+ }
++
++#endif
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705..204f00a 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -29,6 +29,32 @@
+ 
+ #include <windows.h>
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#include <dxgi1_2.h>
++#include "util/tiramisu_uwp_bridge.h"
++static inline HWND uwp_WindowFromDC(HDC h) { return (HWND)h; }
++static inline BOOL uwp_GetClientRect(HWND w, LPRECT r) {
++   (void)w;
++   r->left = 0; r->top = 0; r->right = 1920; r->bottom = 1080;
++   void *ext_sc = tiramisu_mesa_get_external_swapchain();
++   if (ext_sc) {
++      DXGI_SWAP_CHAIN_DESC1 d;
++      if (SUCCEEDED(((IDXGISwapChain1 *)ext_sc)->lpVtbl->GetDesc1((IDXGISwapChain1 *)ext_sc, &d))) {
++         r->right = (LONG)d.Width;
++         r->bottom = (LONG)d.Height;
++      }
++   }
++   return TRUE;
++}
++static inline BOOL uwp_GetWindowRect(HWND w, LPRECT r) { return uwp_GetClientRect(w, r); }
++static inline BOOL uwp_ClientToScreen(HWND w, LPPOINT p) { (void)w; (void)p; return TRUE; }
++#define WindowFromDC uwp_WindowFromDC
++#define GetClientRect uwp_GetClientRect
++#define GetWindowRect uwp_GetWindowRect
++#define ClientToScreen uwp_ClientToScreen
++#endif
++
++
+ #include "pipe/p_screen.h"
+ #include "pipe/p_state.h"
+ #include "util/u_memory.h"
+@@ -211,6 +237,10 @@ stw_framebuffer_get_size(struct stw_framebuffer *fb)
+  * @sa http://msdn.microsoft.com/en-us/library/ms644975(VS.85).aspx
+  * @sa http://msdn.microsoft.com/en-us/library/ms644960(VS.85).aspx
+  */
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++LRESULT CALLBACK
++stw_call_window_proc(int nCode, WPARAM wParam, LPARAM lParam) { (void)nCode; (void)wParam; (void)lParam; return 0; }
++#else
+ LRESULT CALLBACK
+ stw_call_window_proc(int nCode, WPARAM wParam, LPARAM lParam)
+ {
+@@ -266,6 +296,7 @@ stw_call_window_proc(int nCode, WPARAM wParam, LPARAM lParam)
+ 
+    return CallNextHookEx(tls_data->hCallWndProcHook, nCode, wParam, lParam);
+ }
++#endif
+ #else
+ LRESULT CALLBACK
+ stw_call_window_proc_xbox(HWND hWnd, UINT message,
+diff --git a/src/gallium/frontends/wgl/stw_tls.c b/src/gallium/frontends/wgl/stw_tls.c
+index 3bded9d..eea0306 100644
+--- a/src/gallium/frontends/wgl/stw_tls.c
++++ b/src/gallium/frontends/wgl/stw_tls.c
+@@ -1,3 +1,35 @@
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#include <windows.h>
++#include "util/u_memory.h"
++#include "stw_tls.h"
++static DWORD g_uwp_tls_idx = TLS_OUT_OF_INDEXES;
++bool stw_tls_init(void) {
++   g_uwp_tls_idx = TlsAlloc();
++   return g_uwp_tls_idx != TLS_OUT_OF_INDEXES;
++}
++bool stw_tls_init_thread(void) { return true; }
++void stw_tls_cleanup_thread(void) {
++   if (g_uwp_tls_idx == TLS_OUT_OF_INDEXES) return;
++   struct stw_tls_data *d = (struct stw_tls_data *)TlsGetValue(g_uwp_tls_idx);
++   if (d) { FREE(d); TlsSetValue(g_uwp_tls_idx, NULL); }
++}
++void stw_tls_cleanup(void) {
++   if (g_uwp_tls_idx != TLS_OUT_OF_INDEXES) {
++      stw_tls_cleanup_thread();
++      TlsFree(g_uwp_tls_idx);
++      g_uwp_tls_idx = TLS_OUT_OF_INDEXES;
++   }
++}
++struct stw_tls_data *stw_tls_get_data(void) {
++   if (g_uwp_tls_idx == TLS_OUT_OF_INDEXES) return NULL;
++   struct stw_tls_data *d = (struct stw_tls_data *)TlsGetValue(g_uwp_tls_idx);
++   if (!d) {
++      d = CALLOC_STRUCT(stw_tls_data);
++      if (d) TlsSetValue(g_uwp_tls_idx, d);
++   }
++   return d;
++}
++#else
+ /**************************************************************************
+  *
+  * Copyright 2009-2013 VMware, Inc.
+@@ -309,3 +341,5 @@ stw_tls_get_data(void)
+ 
+    return data;
+ }
++
++#endif
+diff --git a/src/gallium/targets/libgl-gdi/stw_wgl.c b/src/gallium/targets/libgl-gdi/stw_wgl.c
+index d285f70..9d422c8 100644
+--- a/src/gallium/targets/libgl-gdi/stw_wgl.c
++++ b/src/gallium/targets/libgl-gdi/stw_wgl.c
+@@ -47,6 +47,9 @@
+ #include "stw_context.h"
+ #include "stw_pixelformat.h"
+ #include "stw_wgl.h"
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++WINGDIAPI BOOL APIENTRY wglDeleteContext(HGLRC hglrc);
++#endif
+ #include "stw_ext_context.h"
+ 
+ WINGDIAPI BOOL APIENTRY
+@@ -198,6 +201,21 @@ wglSetPixelFormat(
+ }
+ 
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++WINGDIAPI BOOL APIENTRY wglUseFontBitmapsA(HDC a, DWORD b, DWORD c, DWORD d) { (void)a;(void)b;(void)c;(void)d; return FALSE; }
++WINGDIAPI BOOL APIENTRY wglUseFontBitmapsW(HDC a, DWORD b, DWORD c, DWORD d) { (void)a;(void)b;(void)c;(void)d; return FALSE; }
++WINGDIAPI BOOL APIENTRY wglUseFontOutlinesA(HDC a, DWORD b, DWORD c, DWORD d, FLOAT e, FLOAT f, int g, void *h) { (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)h; return FALSE; }
++WINGDIAPI BOOL APIENTRY wglUseFontOutlinesW(HDC a, DWORD b, DWORD c, DWORD d, FLOAT e, FLOAT f, int g, void *h) { (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)h; return FALSE; }
++WINGDIAPI BOOL APIENTRY
++wglShareLists(
++   HGLRC hglrc1,
++   HGLRC hglrc2 )
++{
++   return DrvShareLists((DHGLRC)(UINT_PTR)hglrc1,
++                        (DHGLRC)(UINT_PTR)hglrc2);
++}
++
++#else
+ WINGDIAPI BOOL APIENTRY
+ wglUseFontBitmapsA(
+    HDC hdc,
+@@ -329,6 +347,7 @@ wglUseFontOutlinesW(
+ 
+    return false;
+ }
++#endif
+ 
+ WINGDIAPI BOOL APIENTRY
+ wglDescribeLayerPlane(
+diff --git a/src/gallium/targets/libgl-gdi/stw_wgl.h b/src/gallium/targets/libgl-gdi/stw_wgl.h
+index 92d70b5..b71a57d 100644
+--- a/src/gallium/targets/libgl-gdi/stw_wgl.h
++++ b/src/gallium/targets/libgl-gdi/stw_wgl.h
+@@ -70,12 +70,14 @@ wglMakeContextCurrentARB(
+ 
+ 
+ #ifndef WGL_SWAPMULTIPLE_MAX
++#ifndef TIRAMISU_UWP_LPD_DEFINED
+ 
+ typedef struct _WGLSWAP
+ {
+    HDC hdc;
+    UINT uiFlags;
+ } WGLSWAP;
++#endif
+ 
+ #define WGL_SWAPMULTIPLE_MAX 16
+ 
+diff --git a/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
+index 32026f8..b9371ab 100644
+--- a/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
++++ b/src/gallium/winsys/d3d12/wgl/d3d12_wgl_framebuffer.cpp
+@@ -45,7 +45,10 @@
+ #include "d3d12/d3d12_resource.h"
+ #include "d3d12/d3d12_screen.h"
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ #include <dcomp.h>
++#endif
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ using Microsoft::WRL::ComPtr;
+ constexpr uint32_t num_buffers = 2;
+@@ -56,9 +59,11 @@ struct d3d12_wgl_framebuffer {
+    struct d3d12_screen *screen;
+    enum pipe_format pformat;
+    HWND window;
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    ComPtr<IDCompositionDevice> dcomp;
+    ComPtr<IDCompositionTarget> target;
+    ComPtr<IDCompositionVisual> visual;
++#endif
+    ComPtr<IDXGISwapChain3> swapchain;
+    bool need_fillrect = true;
+    HANDLE waitable_object;
+@@ -120,6 +125,7 @@ d3d12_wgl_framebuffer_destroy(struct stw_winsys_framebuffer *fb,
+    delete framebuffer;
+ }
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ static IDCompositionDevice *
+ dcomp_get_device()
+ {
+@@ -145,6 +151,8 @@ dcomp_get_device()
+    return device;
+ }
+ 
++#endif
++
+ static void
+ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+                              pipe_context *ctx,
+@@ -170,6 +178,7 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+ 
+    framebuffer->pformat = templ->format;
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (desc.AlphaMode != DXGI_ALPHA_MODE_IGNORE) {
+       if (!framebuffer->dcomp) {
+          framebuffer->dcomp.Attach(dcomp_get_device());
+@@ -187,7 +196,17 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+       }
+    }
+ 
++#endif
+    if (!framebuffer->swapchain) {
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++      void *ext_sc = tiramisu_mesa_get_external_swapchain();
++      if (!ext_sc || FAILED(static_cast<IUnknown *>(ext_sc)->QueryInterface(IID_PPV_ARGS(&framebuffer->swapchain)))) {
++         debug_printf("D3D12 UWP: no external CoreWindow IDXGISwapChain1 registered\n");
++         return;
++      }
++      framebuffer->waitable_object = framebuffer->swapchain->GetFrameLatencyWaitableObject();
++      if (framebuffer->waitable_object) WaitForSingleObject(framebuffer->waitable_object, INFINITE);
++#else
+       ComPtr<IDXGISwapChain1> swapchain1;
+       if (desc.AlphaMode != DXGI_ALPHA_MODE_IGNORE) {
+          if (FAILED(screen->factory->CreateSwapChainForComposition(
+@@ -217,6 +236,7 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+       WaitForSingleObject(framebuffer->waitable_object, INFINITE);
+ 
+       framebuffer->swapchain->SetMaximumFrameLatency(framebuffer->latency);
++#endif
+    }
+    else {
+       struct pipe_fence_handle *fence = NULL;
+@@ -246,6 +266,7 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+       }
+    }
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (!framebuffer->visual && desc.AlphaMode != DXGI_ALPHA_MODE_IGNORE) {
+       if (FAILED(framebuffer->dcomp->CreateVisual(&framebuffer->visual)) ||
+           FAILED(framebuffer->target->SetRoot(framebuffer->visual.Get())) ||
+@@ -255,6 +276,7 @@ d3d12_wgl_framebuffer_resize(stw_winsys_framebuffer *fb,
+          return;
+       }
+    }
++#endif
+ 
+    for (uint32_t i = 0; i < num_buffers; ++i) {
+       ID3D12Resource *res;
+@@ -316,6 +338,7 @@ d3d12_wgl_framebuffer_present(stw_winsys_framebuffer *fb, int interval)
+       return false;
+    }
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (framebuffer->need_fillrect && IsWindowVisible(framebuffer->window)) {
+       HDC hdc = GetWindowDC(framebuffer->window);
+       RECT rect;
+@@ -328,6 +351,7 @@ d3d12_wgl_framebuffer_present(stw_winsys_framebuffer *fb, int interval)
+       ReleaseDC(framebuffer->window, hdc);
+       framebuffer->need_fillrect = false;
+    }
++#endif
+ 
+    HRESULT hr;
+    if (interval < 1)
+diff --git a/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c b/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
+index d6b2936..679cef3 100644
+--- a/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
++++ b/src/gallium/winsys/sw/gdi/gdi_sw_winsys.c
+@@ -1,3 +1,10 @@
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++#include "gdi_sw_winsys.h"
++void gdi_sw_display(struct sw_winsys *w, struct sw_displaytarget *dt, HDC h) { (void)w;(void)dt;(void)h; }
++struct sw_winsys *gdi_create_sw_winsys(HDC (*a)(void *), void (*r)(void *, HDC)) { (void)a;(void)r; return NULL; }
++HDC gdi_sw_acquire_hdc_by_value(void *p) { return (HDC)p; }
++void gdi_sw_release_hdc_by_value(void *p, HDC h) { (void)p;(void)h; }
++#else
+ /**************************************************************************
+  *
+  * Copyright 2009 VMware, Inc.
+@@ -306,3 +313,5 @@ HDC gdi_sw_acquire_hdc_by_value(void *context_private) {
+ void gdi_sw_release_hdc_by_value(void *context_private, HDC hdc) {
+    // Nothing to do
+ };
++
++#endif
+diff --git a/src/microsoft/compiler/dxil_container.c b/src/microsoft/compiler/dxil_container.c
+index 27f9fc5..2b19c76 100644
+--- a/src/microsoft/compiler/dxil_container.c
++++ b/src/microsoft/compiler/dxil_container.c
+@@ -369,7 +369,15 @@ dxil_container_write(struct dxil_container *c, struct blob *blob)
+    if (!blob_write_bytes(blob, &DXIL_DXBC, sizeof(DXIL_DXBC)))
+       return false;
+ 
++#if defined(_WIN32) && defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   /* Agility SDK >= 1.615-retail BYPASS_HASH sentinel (INF-0004) */
++   const uint8_t unsigned_digest[16] = {
++      0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
++      0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01
++   };
++#else
+    const uint8_t unsigned_digest[16] = { 0 }; // null-digest means unsigned
++#endif
+    if (!blob_write_bytes(blob, unsigned_digest, sizeof(unsigned_digest)))
+       return false;
+ 
+diff --git a/src/microsoft/compiler/dxil_validator.cpp b/src/microsoft/compiler/dxil_validator.cpp
+index fab8c85..8b31744 100644
+--- a/src/microsoft/compiler/dxil_validator.cpp
++++ b/src/microsoft/compiler/dxil_validator.cpp
+@@ -35,8 +35,12 @@ load_dxil_mod()
+    HMODULE mod = LoadLibraryA("dxcompiler_xs.dll");
+ #elif defined (_GAMING_XBOX)
+    HMODULE mod = LoadLibraryA("dxcompiler_x.dll");
++#else
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   HMODULE mod = LoadPackagedLibrary(L"DXIL.dll", 0);
+ #else
+    HMODULE mod = LoadLibraryA("DXIL.dll");
++#endif
+ #endif
+    if (mod)
+       return mod;
+@@ -65,7 +69,11 @@ load_dxil_mod()
+       return NULL;
+    }
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   return NULL;
++#else
+    return LoadLibraryA(self_path);
++#endif
+ }
+ 
+ static IDxcValidator *
+@@ -117,6 +125,10 @@ get_dll_version(HMODULE mod)
+    if (filename_length == 0 || filename_length == ARRAY_SIZE(filename))
+       return 0;
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   (void)filename;
++   return (1ULL << 48) | (8ULL << 32); /* compile-time validator 1.8 fallback under UWP */
++#else
+    DWORD version_handle = 0;
+    DWORD version_size = GetFileVersionInfoSizeW(filename, &version_handle);
+    if (version_size == 0)
+@@ -145,6 +157,7 @@ get_dll_version(HMODULE mod)
+       (uint64_t)version_info->dwFileVersionLS;
+    free(version_data);
+    return ret;
++#endif
+ }
+ #endif
+ 
+@@ -199,7 +212,11 @@ dxil_create_validator(const void *ctx)
+     * will fail on most end-users install. So we do not error out if this
+     * fails.
+     */
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   val->dxcompiler_mod = LoadPackagedLibrary(L"dxcompiler.dll", 0);
++#else
+    val->dxcompiler_mod = LoadLibraryA("dxcompiler.dll");
++#endif
+    if (val->dxcompiler_mod) {
+       /* If we managed to load dxcompiler.dll, but either don't find
+        * DxcCreateInstance, or fail to create IDxcLibrary or
+diff --git a/src/microsoft/vulkan/dzn_device.c b/src/microsoft/vulkan/dzn_device.c
+index 9febb2e..931333e 100644
+--- a/src/microsoft/vulkan/dzn_device.c
++++ b/src/microsoft/vulkan/dzn_device.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "dzn_private.h"
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ #include "vk_alloc.h"
+ #include "vk_common_entrypoints.h"
+@@ -54,7 +55,9 @@
+ 
+ #ifdef _WIN32
+ #include <windows.h>
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ #include <shlobj.h>
++#endif
+ #include "dzn_dxgi.h"
+ #endif
+ 
+@@ -508,7 +511,10 @@ dzn_physical_device_cache_caps(struct dzn_physical_device *pdev)
+    };
+ 
+    ID3D12CommandQueue *cmdqueue = NULL;
+-   if (FAILED(ID3D12Device1_CreateCommandQueue(pdev->dev, &queue_desc,
++   void *ext_q = (queue_desc.Type == D3D12_COMMAND_LIST_TYPE_DIRECT) ? tiramisu_mesa_get_external_cmdqueue() : NULL;
++   if (ext_q && SUCCEEDED(IUnknown_QueryInterface((IUnknown *)ext_q, &IID_ID3D12CommandQueue, (void **)&cmdqueue))) {
++      /* shared host direct queue */
++   } else if (FAILED(ID3D12Device1_CreateCommandQueue(pdev->dev, &queue_desc,
+                                                &IID_ID3D12CommandQueue,
+                                                (void **)&cmdqueue)))
+       return false;
+@@ -1907,7 +1913,11 @@ dzn_instance_create(const VkInstanceCreateInfo *pCreateInfo,
+ 
+    if (instance->debug_flags & DZN_DEBUG_REDIRECTS) {
+       char home[MAX_PATH], path[MAX_PATH];
++      #if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++      if (GetEnvironmentVariableA("LOCALAPPDATA", home, MAX_PATH) > 0 || GetEnvironmentVariableA("TEMP", home, MAX_PATH) > 0) {
++#else
+       if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_PROFILE, NULL, 0, home))) {
++#endif
+          snprintf(path, sizeof(path), "%s\\stderr.txt", home);
+          freopen(path, "w", stderr);
+          snprintf(path, sizeof(path), "%s\\stdout.txt", home);
+@@ -2688,6 +2698,11 @@ dzn_device_memory_destroy(struct dzn_device_memory *mem,
+    if (mem->dedicated_res)
+       ID3D12Resource_Release(mem->dedicated_res);
+ 
++   if (mem->tiramisu_charged_bytes) {
++      tiramisu_mesa_budget_discharge(TIRAMISU_GPU_CLASS_DEVICE_MEMORY, mem->tiramisu_charged_bytes);
++      mem->tiramisu_charged_bytes = 0;
++   }
++
+ #ifdef _WIN32
+    if (mem->export_handle)
+       CloseHandle(mem->export_handle);
+@@ -2971,6 +2986,11 @@ dzn_device_memory_create(struct dzn_device *device,
+             goto cleanup;
+       }
+    } else if (image) {
++      if (tiramisu_mesa_budget_charge(TIRAMISU_GPU_CLASS_DEVICE_MEMORY, (uint64_t)heap_desc.SizeInBytes) != 0) {
++         hr = E_OUTOFMEMORY;
++         goto cleanup;
++      }
++      mem->tiramisu_charged_bytes = (uint64_t)heap_desc.SizeInBytes;
+       if (device->dev10 && image->castable_format_count > 0) {
+          D3D12_RESOURCE_DESC1 desc = {
+             .Dimension = image->desc.Dimension,
+@@ -3003,6 +3023,11 @@ dzn_device_memory_create(struct dzn_device *device,
+       if (FAILED(hr))
+          goto cleanup;
+    } else if (buffer) {
++      if (tiramisu_mesa_budget_charge(TIRAMISU_GPU_CLASS_DEVICE_MEMORY, (uint64_t)heap_desc.SizeInBytes) != 0) {
++         hr = E_OUTOFMEMORY;
++         goto cleanup;
++      }
++      mem->tiramisu_charged_bytes = (uint64_t)heap_desc.SizeInBytes;
+       hr = ID3D12Device1_CreateCommittedResource(device->dev, &heap_desc.Properties,
+                                                  heap_desc.Flags, &buffer->desc,
+                                                  D3D12_RESOURCE_STATE_COMMON,
+@@ -3012,6 +3037,11 @@ dzn_device_memory_create(struct dzn_device *device,
+       if (FAILED(hr))
+          goto cleanup;
+    } else {
++      if (tiramisu_mesa_budget_charge(TIRAMISU_GPU_CLASS_DEVICE_MEMORY, (uint64_t)heap_desc.SizeInBytes) != 0) {
++         hr = E_OUTOFMEMORY;
++         goto cleanup;
++      }
++      mem->tiramisu_charged_bytes = (uint64_t)heap_desc.SizeInBytes;
+       hr = ID3D12Device1_CreateHeap(device->dev, &heap_desc,
+                                     &IID_ID3D12Heap,
+                                     (void **)&mem->heap);
+diff --git a/src/microsoft/vulkan/dzn_dxgi.c b/src/microsoft/vulkan/dzn_dxgi.c
+index 20b87b3..616fc59 100644
+--- a/src/microsoft/vulkan/dzn_dxgi.c
++++ b/src/microsoft/vulkan/dzn_dxgi.c
+@@ -77,7 +77,11 @@ dxgi_get_factory(bool debug)
+       { 0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a }
+    };
+ 
++   #if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   HMODULE dxgi_mod = LoadPackagedLibrary(L"DXGI.DLL", 0);
++#else
+    HMODULE dxgi_mod = LoadLibraryA("DXGI.DLL");
++#endif
+    if (!dxgi_mod)
+       return NULL;
+ 
+diff --git a/src/microsoft/vulkan/dzn_private.h b/src/microsoft/vulkan/dzn_private.h
+index 913c60b..b53a62e 100644
+--- a/src/microsoft/vulkan/dzn_private.h
++++ b/src/microsoft/vulkan/dzn_private.h
+@@ -357,6 +357,7 @@ struct dzn_device_memory {
+ 
+    ID3D12Heap *heap;
+    VkDeviceSize size;
++   uint64_t tiramisu_charged_bytes;
+ 
+    /* A buffer-resource spanning the entire heap, used for mapping memory */
+    ID3D12Resource *map_res;
+diff --git a/src/microsoft/vulkan/dzn_util.c b/src/microsoft/vulkan/dzn_util.c
+index 3c67ec6..265f27c 100644
+--- a/src/microsoft/vulkan/dzn_util.c
++++ b/src/microsoft/vulkan/dzn_util.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "dzn_private.h"
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ #include "util/format/u_format.h"
+ #include "util/log.h"
+diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
+index 15b6a81..afd1f53 100644
+--- a/src/util/disk_cache_os.c
++++ b/src/util/disk_cache_os.c
+@@ -58,6 +58,9 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
+    if (filename_length == 0 || filename_length == ARRAY_SIZE(filename))
+       return false;
+ 
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   HANDLE mod_as_file = CreateFile2(filename, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NULL);
++#else
+    HANDLE mod_as_file = CreateFileW(
+         filename,
+         GENERIC_READ,
+@@ -66,6 +69,7 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
+         OPEN_EXISTING,
+         FILE_ATTRIBUTE_NORMAL,
+         NULL);
++#endif
+    if (mod_as_file == INVALID_HANDLE_VALUE)
+       return false;
+ 
+diff --git a/src/util/meson.build b/src/util/meson.build
+index 5e6ee3c..fa8a4f5 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -79,6 +79,8 @@ files_mesa_util = files(
+   'os_memory_fd.c',
+   'os_misc.c',
+   'os_misc.h',
++  'tiramisu_uwp_bridge.c',
++  'tiramisu_uwp_bridge.h',
+   'os_socket.c',
+   'os_socket.h',
+   'pb_slab.c',
+diff --git a/src/util/os_misc.c b/src/util/os_misc.c
+index ea73839..245f963 100644
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -225,6 +225,9 @@ os_get_android_option(const char *name)
+ static const char *
+ os_get_option_internal(const char *name, UNUSED bool use_secure_getenv)
+ {
++#ifndef _MAX_ENV
++#define _MAX_ENV 32767
++#endif
+    static thread_local char value[_MAX_ENV];
+    DWORD size = GetEnvironmentVariableA(name, value, _MAX_ENV);
+    return (size > 0 && size < _MAX_ENV) ? value : NULL;
+diff --git a/src/util/tiramisu_uwp_bridge.c b/src/util/tiramisu_uwp_bridge.c
+new file mode 100644
+index 0000000..925802c
+--- /dev/null
++++ b/src/util/tiramisu_uwp_bridge.c
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (c) Tiramisu Contributors
++ * SPDX-License-Identifier: MIT
++ */
++#include <stddef.h>
++#include "tiramisu_uwp_bridge.h"
++
++static void *g_ext_device = NULL;
++static void *g_ext_cmdqueue = NULL;
++static void *g_ext_swapchain = NULL;
++static tiramisu_mesa_charge_gpu_fn g_charge_fn = NULL;
++static tiramisu_mesa_discharge_gpu_fn g_discharge_fn = NULL;
++
++void
++tiramisu_mesa_set_external_d3d12(void *device, void *cmdqueue, void *swapchain)
++{
++   g_ext_device = device;
++   g_ext_cmdqueue = cmdqueue;
++   g_ext_swapchain = swapchain;
++}
++
++void
++tiramisu_mesa_set_budget_callbacks(tiramisu_mesa_charge_gpu_fn charge_fn,
++                                   tiramisu_mesa_discharge_gpu_fn discharge_fn)
++{
++   g_charge_fn = charge_fn;
++   g_discharge_fn = discharge_fn;
++}
++
++void *
++tiramisu_mesa_get_external_device(void)
++{
++   return g_ext_device;
++}
++
++void *
++tiramisu_mesa_get_external_cmdqueue(void)
++{
++   return g_ext_cmdqueue;
++}
++
++void *
++tiramisu_mesa_get_external_swapchain(void)
++{
++   return g_ext_swapchain;
++}
++
++int
++tiramisu_mesa_budget_charge(uint32_t cls, uint64_t bytes)
++{
++   if (!bytes || !g_charge_fn)
++      return 0;
++   return g_charge_fn(cls, bytes);
++}
++
++void
++tiramisu_mesa_budget_discharge(uint32_t cls, uint64_t bytes)
++{
++   if (!bytes || !g_discharge_fn)
++      return;
++   g_discharge_fn(cls, bytes);
++}
+diff --git a/src/util/tiramisu_uwp_bridge.h b/src/util/tiramisu_uwp_bridge.h
+new file mode 100644
+index 0000000..39a7f7d
+--- /dev/null
++++ b/src/util/tiramisu_uwp_bridge.h
+@@ -0,0 +1,51 @@
++/*
++ * Copyright (c) Tiramisu Contributors
++ * SPDX-License-Identifier: MIT
++ *
++ * Host-to-Mesa UWP bridge hooks for shared ID3D12Device/ID3D12CommandQueue,
++ * CoreWindow IDXGISwapChain1 presentation, and GPU memory-budget governor.
++ */
++#ifndef TIRAMISU_UWP_BRIDGE_H
++#define TIRAMISU_UWP_BRIDGE_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef int (*tiramisu_mesa_charge_gpu_fn)(uint32_t cls, uint64_t bytes);
++typedef void (*tiramisu_mesa_discharge_gpu_fn)(uint32_t cls, uint64_t bytes);
++
++/* GPU memory classes matching Tiramisu src/trt/trt.h */
++#define TIRAMISU_GPU_CLASS_TEXTURE       0u
++#define TIRAMISU_GPU_CLASS_BUFFER        1u
++#define TIRAMISU_GPU_CLASS_SURFACE       2u
++#define TIRAMISU_GPU_CLASS_SHADER        3u
++#define TIRAMISU_GPU_CLASS_DEVICE_MEMORY 4u
++
++#if defined(_WIN32)
++#define TIRAMISU_MESA_EXPORT __declspec(dllexport)
++#else
++#define TIRAMISU_MESA_EXPORT
++#endif
++
++TIRAMISU_MESA_EXPORT void tiramisu_mesa_set_external_d3d12(void *device,
++                                                           void *cmdqueue,
++                                                           void *swapchain);
++TIRAMISU_MESA_EXPORT void tiramisu_mesa_set_budget_callbacks(
++   tiramisu_mesa_charge_gpu_fn charge_fn,
++   tiramisu_mesa_discharge_gpu_fn discharge_fn);
++
++void *tiramisu_mesa_get_external_device(void);
++void *tiramisu_mesa_get_external_cmdqueue(void);
++void *tiramisu_mesa_get_external_swapchain(void);
++
++int tiramisu_mesa_budget_charge(uint32_t cls, uint64_t bytes);
++void tiramisu_mesa_budget_discharge(uint32_t cls, uint64_t bytes);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* TIRAMISU_UWP_BRIDGE_H */
+diff --git a/src/util/u_debug.c b/src/util/u_debug.c
+index 002ae5f..731d3f2 100644
+--- a/src/util/u_debug.c
++++ b/src/util/u_debug.c
+@@ -85,9 +85,11 @@ debug_disable_win32_error_dialogs(void)
+     * typically the case when running tests in an automated fashion) we disable
+     * CRT message boxes too.
+     */
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    UINT uMode = SetErrorMode(0);
+    SetErrorMode(uMode);
+-#ifndef _GAMING_XBOX
++#endif
++#if !defined(_GAMING_XBOX) && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP))
+    if (uMode & SEM_FAILCRITICALERRORS) {
+       /* Disable assertion failure message box.
+        * http://msdn.microsoft.com/en-us/library/sas1dkb2.aspx
+diff --git a/src/util/u_debug_symbol.c b/src/util/u_debug_symbol.c
+index 5f8da42..a69af07 100644
+--- a/src/util/u_debug_symbol.c
++++ b/src/util/u_debug_symbol.c
+@@ -42,7 +42,7 @@
+ #include "util/hash_table.h"
+ 
+ 
+-#if DETECT_OS_WINDOWS
++#if DETECT_OS_WINDOWS && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP))
+ 
+ #include <windows.h>
+ #include <stddef.h>
+@@ -238,7 +238,7 @@ debug_symbol_name_dbghelp(const void *addr, char* buf, unsigned size)
+ void
+ debug_symbol_name(const void *addr, char* buf, unsigned size)
+ {
+-#if DETECT_OS_WINDOWS
++#if DETECT_OS_WINDOWS && (!defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP))
+    if (debug_symbol_name_dbghelp(addr, buf, size)) {
+       return;
+    }
+diff --git a/src/vulkan/wsi/wsi_common_win32.cpp b/src/vulkan/wsi/wsi_common_win32.cpp
+index e4a26dc..5b8449c 100644
+--- a/src/vulkan/wsi/wsi_common_win32.cpp
++++ b/src/vulkan/wsi/wsi_common_win32.cpp
+@@ -40,7 +40,10 @@
+ #include <directx/d3d12.h>
+ #include <dxguids/dxguids.h>
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ #include <dcomp.h>
++#endif
++#include "util/tiramisu_uwp_bridge.h"
+ 
+ #if defined(__GNUC__)
+ #pragma GCC diagnostic ignored "-Wint-to-pointer-cast"      // warning: cast to pointer from integer of different size
+@@ -57,7 +60,9 @@ struct wsi_win32 {
+    VkPhysicalDevice physical_device;
+    struct {
+       IDXGIFactory4 *factory;
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       IDCompositionDevice *dcomp;
++#endif
+    } dxgi;
+ };
+ 
+@@ -92,8 +97,10 @@ struct wsi_win32_surface {
+     * window will flash white. When the currently-bound swapchain is destroyed,
+     * the visual's content is unset.
+     */
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    IDCompositionTarget *target;
+    IDCompositionVisual *visual;
++#endif
+    struct wsi_win32_swapchain *current_swapchain;
+ };
+ 
+@@ -154,10 +161,18 @@ wsi_win32_surface_destroy(VkIcdSurfaceBase *icd_surface, VkInstance _instance,
+ {
+    VK_FROM_HANDLE(vk_instance, instance, _instance);
+    wsi_win32_surface *surface = (wsi_win32_surface *)icd_surface;
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (surface->visual)
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       surface->visual->Release();
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (surface->target)
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       surface->target->Release();
++#endif
+    vk_free2(&instance->alloc, pAllocator, icd_surface);
+ }
+ 
+@@ -180,8 +195,19 @@ wsi_win32_surface_get_capabilities(VkIcdSurfaceBase *surf,
+    VkIcdSurfaceWin32 *surface = (VkIcdSurfaceWin32 *)surf;
+ 
+    RECT win_rect;
++#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   win_rect.left = 0; win_rect.top = 0; win_rect.right = 1920; win_rect.bottom = 1080;
++   if (void *ext_sc = tiramisu_mesa_get_external_swapchain()) {
++      DXGI_SWAP_CHAIN_DESC1 sc_d{};
++      if (SUCCEEDED(static_cast<IDXGISwapChain1 *>(ext_sc)->GetDesc1(&sc_d))) {
++         win_rect.right = (LONG)sc_d.Width;
++         win_rect.bottom = (LONG)sc_d.Height;
++      }
++   }
++#else
+    if (!GetClientRect(surface->hwnd, &win_rect))
+       return VK_ERROR_SURFACE_LOST_KHR;
++#endif
+ 
+    caps->surfaceCapabilities.minImageCount = 1;
+ 
+@@ -599,6 +625,7 @@ wsi_win32_image_init(VkDevice device_h,
+    if (chain->dxgi)
+       return VK_SUCCESS;
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    chain->chain_dc = GetDC(chain->wnd);
+    image->sw.dc = CreateCompatibleDC(chain->chain_dc);
+    HBITMAP bmp = NULL;
+@@ -623,6 +650,10 @@ wsi_win32_image_init(VkDevice device_h,
+    image->sw.bmp = bmp;
+ 
+    return VK_SUCCESS;
++#else
++   (void)chain; (void)image; (void)create_info;
++   return VK_ERROR_INITIALIZATION_FAILED;
++#endif
+ }
+ 
+ static void
+@@ -634,9 +665,11 @@ wsi_win32_image_finish(struct wsi_win32_swapchain *chain,
+       image->dxgi.swapchain_res->Release();
+ 
+    if (image->sw.dc)
+-      DeleteDC(image->sw.dc);
++   #if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++   DeleteDC(image->sw.dc);
+    if(image->sw.bmp)
+       DeleteObject(image->sw.bmp);
++#endif
+    wsi_destroy_image(&chain->base, &image->base);
+ }
+ 
+@@ -650,7 +683,9 @@ wsi_win32_swapchain_destroy(struct wsi_swapchain *drv_chain,
+    for (uint32_t i = 0; i < chain->base.image_count; i++)
+       wsi_win32_image_finish(chain, allocator, &chain->images[i]);
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    DeleteDC(chain->chain_dc);
++#endif
+ 
+    if (chain->surface->current_swapchain == chain)
+       chain->surface->current_swapchain = NULL;
+@@ -835,8 +870,12 @@ wsi_win32_queue_present_dxgi(struct wsi_win32_swapchain *chain,
+    }
+ 
+    if (chain->surface->current_swapchain != chain) {
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       chain->surface->visual->SetContent(chain->dxgi);
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       chain->wsi->dxgi.dcomp->Commit();
++#endif
+       chain->surface->current_swapchain = chain;
+    }
+ 
+@@ -868,7 +907,9 @@ wsi_win32_queue_present(struct wsi_swapchain *drv_chain,
+       dptr += image->sw.bmp_row_pitch;
+       ptr += image->base.row_pitches[0];
+    }
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (!StretchBlt(chain->chain_dc, 0, 0, chain->extent.width, chain->extent.height, image->sw.dc, 0, 0, chain->extent.width, chain->extent.height, SRCCOPY))
++#endif
+       chain->status = VK_ERROR_MEMORY_MAP_FAILED;
+ 
+    wsi_win32_set_image_idle(chain, image);
+@@ -934,10 +975,15 @@ wsi_win32_surface_create_swapchain_dxgi(
+ 
+    swapchain1->Release();
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (!surface->target &&
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+        FAILED(wsi->dxgi.dcomp->CreateTargetForHwnd(surface->base.hwnd, false, &surface->target)))
++#endif
+       return VK_ERROR_INITIALIZATION_FAILED;
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (!surface->visual) {
+       if (FAILED(wsi->dxgi.dcomp->CreateVisual(&surface->visual)) ||
+           FAILED(surface->target->SetRoot(surface->visual)) ||
+@@ -947,6 +993,7 @@ wsi_win32_surface_create_swapchain_dxgi(
+ 
+       surface->current_swapchain = chain;
+    }
++#endif
+    return VK_SUCCESS;
+ }
+ 
+@@ -1000,7 +1047,9 @@ wsi_win32_surface_create_swapchain(
+    };
+ 
+    bool supports_dxgi = wsi->dxgi.factory &&
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+                         wsi->dxgi.dcomp &&
++#endif
+                         wsi->wsi->win32.get_d3d12_command_queue;
+    struct wsi_base_image_params *image_params = supports_dxgi ?
+       &dxgi_image_params.base : &cpu_image_params.base;
+@@ -1049,11 +1098,13 @@ wsi_win32_surface_create_swapchain(
+    return VK_SUCCESS;
+ 
+ fail:
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (surface->visual) {
+       surface->visual->SetContent(NULL);
+       surface->current_swapchain = NULL;
+       wsi->dxgi.dcomp->Commit();
+    }
++#endif
+    wsi_win32_swapchain_destroy(&chain->base, allocator);
+    return result;
+ }
+@@ -1087,6 +1138,7 @@ dxgi_get_factory(bool debug)
+    return factory;
+ }
+ 
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ static IDCompositionDevice *
+ dcomp_get_device()
+ {
+@@ -1111,6 +1163,7 @@ dcomp_get_device()
+ 
+    return device;
+ }
++#endif
+ 
+ VkResult
+ wsi_win32_init_wsi(struct wsi_device *wsi_device,
+@@ -1138,13 +1191,17 @@ wsi_win32_init_wsi(struct wsi_device *wsi_device,
+          result = VK_ERROR_INITIALIZATION_FAILED;
+          goto fail;
+       }
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       wsi->dxgi.dcomp = dcomp_get_device();
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       if (!wsi->dxgi.dcomp) {
+          wsi->dxgi.factory->Release();
+          vk_free(alloc, wsi);
+          result = VK_ERROR_INITIALIZATION_FAILED;
+          goto fail;
+       }
++#endif
+    }
+ 
+    wsi->base.get_support = wsi_win32_surface_get_support;
+@@ -1176,8 +1233,12 @@ wsi_win32_finish_wsi(struct wsi_device *wsi_device,
+ 
+    if (wsi->dxgi.factory)
+       wsi->dxgi.factory->Release();
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+    if (wsi->dxgi.dcomp)
++#endif
++#if !defined(WINAPI_FAMILY) || WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+       wsi->dxgi.dcomp->Release();
++#endif
+ 
+    vk_free(alloc, wsi);
+ }
