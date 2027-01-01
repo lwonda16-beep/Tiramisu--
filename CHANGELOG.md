@@ -2,6 +2,20 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **Kernel32 / W^X JIT write-back demotion:** added thread-safe, 4 KB
+  page-granular RX -> RW demotion on write faults (`trt_va_try_demote_rw_at`)
+  for pages originally requested as RWX (`PAGE_EXECUTE_READWRITE` /
+  `PAGE_EXECUTE_WRITECOPY`) under UWP W^X fallback. Re-arms `pending_rx` so
+  incremental JITs (Unity Mono/IL2CPP, LuaJIT, V8, HotSpot) can emit or patch
+  code into already-executed pages without crashing with `0xC0000005`.
+  Serializes transitions under `g_va_mu`, handles multi-thread raced faults,
+  honors `FlushInstructionCache` and guest `VirtualProtect` (explicit
+  RX/RO/NOACCESS disarms `jit_rwx`), guards against same-page self-write
+  livelock and high-frequency thrashing, and leaves real AVs on non-RWX pages
+  reaching guest SEH/VEH unchanged. Offline gate: `test_wx_jit` (39/39),
+  `test_wave2` (206/206), `test_membudget` (170/170), `test_guest_eh`
+  (24/24); Xbox console verification still pending.
+
 - **Registry (fixes #24):** corrected the predefined HKEY table so
   `HKEY_CURRENT_CONFIG` is `0x80000005` and `0x80000004` is the live
   `HKEY_PERFORMANCE_DATA` pseudo-key (plus `HKEY_CURRENT_USER_LOCAL_SETTINGS`),

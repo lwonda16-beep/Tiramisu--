@@ -1264,6 +1264,12 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   -o "$out/test_membudget"
 "$out/test_membudget"
 
+# --- 41w. W^X two-phase JIT write-back demotion (RX <-> RW) ---
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie \
+  tests/test_wx_jit.cpp "$out/libtrt.a" -lpthread \
+  -o "$out/test_wx_jit"
+"$out/test_wx_jit"
+
 # --- 41a. 32 MB ESRAM acceleration & memory tiering for Xbox One / One S ---
 clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_esram.cpp "$out/libtrt.a" -lpthread \
