@@ -1089,12 +1089,16 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
 "$out/test_wave2"
 
 # --- 31. OpenGL 1.x-4.3 + WGL + GLSL->HLSL translation suite ---
-rm -f "$out/opengl32.lib" "$out/gdi32.lib"
+# guest_opengl.exe also replays LWJGL 2's Win32 display/input sequence, so
+# it binds user32 alongside opengl32/gdi32.
+rm -f "$out/opengl32.lib" "$out/gdi32.lib" "$out/user32.lib"
 "$LLD_LINK" /lib /def:src/guest/opengl32.def /out:"$out/opengl32.lib" /machine:x64 /noentry
 "$LLD_LINK" /lib /def:src/guest/gdi32.def /out:"$out/gdi32.lib" /machine:x64 /noentry
+"$LLD_LINK" /lib /def:src/guest/user32.def /out:"$out/user32.lib" /machine:x64 /noentry
 "$CLANG" --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin \
   -c src/guest/guest_opengl.c -o "$out/guest_opengl.obj"
 "$LLD_LINK" "$out/guest_opengl.obj" "$out/opengl32.lib" "$out/gdi32.lib" \
+  "$out/user32.lib" \
   /NODEFAULTLIB /ENTRY:guest_opengl_main /SUBSYSTEM:WINDOWS /MACHINE:X64 \
   /DYNAMICBASE /BASE:0x2A00000 /OUT:"$out/guest_opengl.exe"
 clang++ -std=c++20 -O2 -Wall -no-pie \

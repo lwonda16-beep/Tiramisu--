@@ -9,6 +9,10 @@ EXPORTS
     SetBkColor
     CreateSolidBrush
     SwapBuffers
+    ChoosePixelFormat
+    DescribePixelFormat
+    SetPixelFormat
+    GetPixelFormat
     SetPixel
     GetPixel
     Rectangle

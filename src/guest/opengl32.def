@@ -4,7 +4,9 @@ EXPORTS
     wglDeleteContext
     wglMakeCurrent
     wglGetCurrentContext
+    wglGetCurrentDC
     wglGetProcAddress
+    wglGetExtensionsStringEXT
     glClearColor
     glClear
     glViewport

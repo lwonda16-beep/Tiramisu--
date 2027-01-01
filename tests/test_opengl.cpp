@@ -260,6 +260,7 @@ int main(int argc, char** argv) {
   // 2. Boot runtime & attach OpenGL observer hooks
   trt_backend be{linux_alloc, linux_protect, linux_release, linux_log, nullptr};
   trt_bridge_boot(&be);
+  trt_bridge_register_user32();
   trt_bridge_register_gdi();
   trt_bridge_register_console_pack();
 
@@ -1553,7 +1554,17 @@ int main(int argc, char** argv) {
     printf("  guest_opengl_main returned 0x%llx (compiles=%d draws=%d swaps=%d)\n",
            (unsigned long long)bits, g_obs.compiles, g_obs.draws, g_obs.swaps);
     CHECK((bits & 0xFFu) == 0xFFu, "guest_opengl_main passed all 8 bit checks (0xFF)");
-    CHECK(g_obs.clears == 1 && g_obs.last_clear_mask == 3u, "PE64 guest clear COLOR|DEPTH");
+    // LWJGL 2 display/input sequence (guest_opengl.c:guest_lwjgl2_main).
+    // bits 8..18 cover: display-mode enumeration, class+window creation,
+    // DC+pixel format, real-window WGL context + present, WM_CREATE,
+    // WM_KEYDOWN/WM_MOUSEMOVE dispatch, GetMessageTime, keyboard state,
+    // cursor clip/position, ChangeDisplaySettings + desktop handles and
+    // closeWindow() teardown.
+    printf("  LWJGL2 sequence bits 0x%llx\n", (unsigned long long)(bits >> 8));
+    CHECK((bits & 0x3FF00u) == 0x3FF00u,
+          "LWJGL2 display/input sequence passed all bits (0x3FF00)");
+    CHECK(g_obs.clears >= 1 && g_obs.last_clear_mask == 3u,
+          "PE64 guest clear COLOR|DEPTH");
     CHECK(g_obs.tex_syncs >= 1 && g_obs.last_tex_w == 2 && g_obs.last_tex_h == 2,
           "PE64 guest 2x2 RGBA texture uploaded");
     CHECK(g_obs.bgra_syncs >= 1,
@@ -1562,8 +1573,8 @@ int main(int argc, char** argv) {
               g_obs.bgra_px[2] == 0x00 && g_obs.bgra_px[3] == 0xFF,
           "GL_BGRA upload keeps blue as blue (was red: 00 00 FF FF)");
     CHECK(g_obs.compiles >= 2, "PE64 guest compiled FF + GLSL 330 core shaders");
-    CHECK(g_obs.draws == 2, "PE64 guest emitted FF GL_QUADS + GLSL 330 core VBO draw");
-    CHECK(g_obs.swaps == 1, "PE64 guest SwapBuffers presented");
+    CHECK(g_obs.draws >= 2, "PE64 guest emitted FF GL_QUADS + GLSL 330 core VBO draw");
+    CHECK(g_obs.swaps >= 1, "PE64 guest SwapBuffers presented");
     trt_unmap(&be, img);
     free(file);
   }
