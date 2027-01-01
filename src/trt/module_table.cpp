@@ -1180,6 +1180,9 @@ trt_route trt_module_catalog_route(const char* name) {
   if (mi < 0) {
     if (const char* tgt = trt_apiset_target(name)) mi = find_module(tgt);
   }
+  if (mi < 0) {
+    if (const char* alias = dll_alias_lookup(name)) mi = find_module(alias);
+  }
   return mi < 0 ? TRT_ROUTE_MISSING : g_modules[mi].route;
 }
 
@@ -1267,7 +1270,7 @@ void trt_set_system_loader(trt_system_load fn) { g_system_load = fn; }
 void trt_set_system_module_loader(trt_system_module_load fn) { g_system_module_load = fn; }
 
 bool trt_has_system_runtime(const char* module, bool allow_load) {
-  if (!g_system_module_load || !starts_with_ci(module, "msvcp140")) return false;
+  if (!g_system_module_load || !module || !module[0]) return false;
   const char* alias = dll_alias_lookup(module);
   return alias && (g_system_module_load(module, allow_load) || g_system_module_load(alias, allow_load));
 }
