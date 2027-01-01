@@ -1,5 +1,101 @@
 <div align="center">
 
+<img src="docs/banner-chrome.png" alt="Tiramisu UWP — 在 Xbox Series X|S 上运行 PC 游戏" width="100%"/>
+
+# Tiramisu UWP
+
+### 在 Xbox Series X|S 开发者模式下原生运行 PC 游戏
+
+面向 Xbox 开发者模式的 Windows PE64 应用运行环境。64 位游戏无需 CPU 指令模拟，直接利用主机 x64 处理器执行，Tiramisu 提供所需的 Windows API 兼容层。
+
+[下载原版](https://github.com/xanstomper/Tiramisu/releases/latest) · [兼容性列表](docs/title-matrix.md) · [安装指南](docs/BEGINNER-INSTALL.md)
+
+</div>
+
+> 当前上游版本：v0.2.71.0。已有 9 款游戏在主机上成功渲染，其中 3 款可玩。该版本本身尚未经过主机验证。
+
+![主机仪表板](docs/images/dashboard-ui.jpg)
+
+## 功能介绍
+
+- 主机仪表板：主页、游戏库、游戏搜索、详情、快捷菜单和设置。
+- 支持季节主题、动态背景、游戏封面及自定义外观。
+- 支持 Xbox 手柄及部分第三方手柄、自定义按键映射。
+- 提供启动前兼容性评估、安全模式、游戏日志及存档备份。
+- Windows API 兼容层覆盖 31,744 个导出符号；这不代表所有 API 均已完整实现。
+- 图形支持包括 D3D11、D3D9/8 转 D3D11、OpenGL 和 Vulkan 兼容路径；FSR 1 与 CAS 缩放。
+- 音频兼容层包括 XAudio2、DirectSound、WASAPI 等。
+- 支持使用自己的 Steam 账户登录、查看游戏库及下载游戏，不绕过 DRM。
+- 支持局域网传输、USB 导入、ZIP 文件及磁盘镜像。
+- 内存预算为 5120 MB，包含 GPU 分配；不支持以 SSD 作为匿名堆或 GPU 内存交换空间。
+
+## 主机实测
+
+| 游戏 | 结果 |
+|---|---|
+| Cuphead（茶杯头） | 可玩 |
+| Celeste（蔚蓝） | 旧版本可玩，音频静默 |
+| RACCOIN | 可玩 |
+| God of War（战神） | 可启动并渲染，尚未达到可玩状态 |
+| Ultra Pool | 可完成启动至退出流程 |
+| Go Next（试玩版） | 可启动至 UNITYMAIN2 |
+| OrTMM | 可完成运行流程 |
+| BotW-Native | 可加载二进制文件 |
+
+![茶杯头实机画面](docs/proof/cuphead-gameplay.webp)
+
+## 安装方法
+
+1. 启用 Xbox 开发者模式并打开开发者主页。
+2. 在设置中启用默认将 UWP 应用视为游戏，以获得约 5 GB 内存预算。
+3. 下载标准版 Tiramisu.msix 与 dev.cer，或实验性键鼠版 Tiramisu-EdgeSpoof.msix 与 edge-dev.cer。
+4. 打开 Xbox 设备门户（HTTPS，端口 11443），通过应用管理页面安装 MSIX。遇到签名错误时参照安装指南。
+5. 更新前备份存档；卸载应用会清除 LocalState。
+
+启动应用后，可通过局域网端口 9127 上传游戏，或通过 USB 导入。仅使用自己拥有的游戏。
+
+游戏内按 F9 或手柄 View + Menu 打开快捷菜单。
+
+## 已知限制
+
+- v0.2.71.0 存在 Mono 依赖打包回归，源码中的修复仍需实机验证。
+- TFX 帧生成尚未经过主机验证，不保证 120 FPS。
+- D3D12、Vulkan 游戏和部分录制功能仍需验证。
+- 部分 Unity 游戏及 Celeste 存在音频问题。
+- 部分在线服务仅提供离线兼容响应，不支持实际在线多人游戏。
+- 不支持 ARM64 客体程序；32 位 x86 JIT 仍处于实验阶段。
+- 不绕过 DRM 或反作弊机制。
+
+## 从源码构建（Linux）
+
+详细依赖与步骤参见[构建指南](docs/build-from-source.md)。
+
+```sh
+third_party/build-fna-stack.sh
+tools/build-test.sh
+tools/build-host.sh
+tools/release.sh
+```
+
+需要 LLVM 19、uwp-crossbuild、xwin Windows SDK 缓存、Mono 6.8、makemsix、osslsigncode、CMake、SDL2、Vulkan 和 Python/Pillow。默认分支为 master。
+
+## 隐私与开源许可
+
+崩溃报告为自愿开启，仅发送崩溃与运行阶段诊断信息。提交问题时不要包含游戏文件或账户凭据。
+
+本项目采用 [MIT 许可证](LICENSE)，© 2026 Tiramisu UWP 贡献者。第三方组件保留各自许可证。项目独立于 Microsoft、Valve 和 WineHQ。
+
+## 文档
+
+[安装指南](docs/BEGINNER-INSTALL.md) · [兼容性矩阵](docs/title-matrix.md) · [支持的游戏](docs/SUPPORTED_GAMES.md) · [架构](docs/00-architecture.md) · [路线图](docs/01-roadmap.md) · [故障排查](docs/troubleshooting.md)
+
+---
+
+<details>
+<summary>原版英文完整说明（保留上游技术细节）</summary>
+
+<div align="center">
+
 <img src="docs/banner-chrome.png" alt="Tiramisu UWP — PC games on Xbox Series X|S" width="100%"/>
 
 # Tiramisu UWP
@@ -261,3 +357,6 @@ Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Crash reports
 <div align="center">
 <sub>Tiramisu is an independent open-source project, not affiliated with Microsoft, Valve, or WineHQ. Xbox is a trademark of Microsoft. Play games you own.</sub>
 </div>
+
+
+</details>
