@@ -5,6 +5,8 @@ tests/out/
 logs/
 out_verify/
 out253/
+# runtime FNA diagnostic markers (written to CWD; never source)
+/diag-*.txt
 *.obj
 *.msix
 *.pfx

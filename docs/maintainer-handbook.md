@@ -26,6 +26,19 @@ code change (isolated worktree)
 `tools/build-test-cached.sh` is STALE — never use it. `tools/build-test.sh`
 is the only valid gate.
 
+### Build dependencies (Linux)
+
+`docs/build-from-source.md` is the step-by-step setup. The non-obvious
+external pieces are: LLVM 19 under `/usr/lib/llvm-19` (plus
+`~/.local/bin/lld-link`), the `uwp-crossbuild` wrapper at
+`../gow-uwp/ref/uwp-crossbuild` or `$UWP_CROSSBUILD`, the xwin splat at
+`~/.cache/uwp-crossbuild/xwin`, Mono 6.8 (`mono`, `mcs`, `monodis`, and the
+4.5 framework assemblies) for FNA and host packaging, `makemsix` +
+`osslsigncode`, CMake + SDL2, Vulkan headers + Lavapipe, and Python + Pillow
+for the packaged assets. The gate visibly skips the optional Celeste/FNA-platform
+suites when their inputs (`mcs`, `libmono`, the Celeste fixture, `xvfb-run`)
+are absent; a skip is not a pass.
+
 ### Version identity (read this before you ship anything)
 
 - **Same-version-different-content installs are REFUSED.** Every content
@@ -85,6 +98,10 @@ stream). Rules:
   objects; overlapping builds delete each other's temp objects and the
   gate dies silently with a 1-line log. Sequence: standalone iterations
   first, then ONE clean gate, hands off until it reports.
+- **Runtime diagnostics are not source.** The FNA platform writes
+  `diag-*.txt` markers into its working directory (the game directory on
+  console). Running the harness from the repository root leaves them
+  behind; they are gitignored. Remove them instead of committing them.
 
 ## Environment hazards (all proven, all bitten before)
 

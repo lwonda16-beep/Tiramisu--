@@ -11,6 +11,15 @@
 - **Docs:** added the 2026-12-30 entry to `docs/work-log.md` and
   corrected the README/known-issues claims that still described Celeste as
   playable on 0.2.71.0.
+- **Docs:** added `docs/build-from-source.md` with the complete Linux
+  prerequisite checklist and build order — LLVM 19, the external
+  `uwp-crossbuild` wrapper, the xwin SDK cache, Mono 6.8 + `mcs`/`monodis`,
+  `makemsix`, `osslsigncode`, CMake + SDL2, Vulkan headers + Lavapipe, and
+  Python + Pillow.
+  The README, CONTRIBUTING, and maintainer handbook now link it, and
+  `tools/build-test.sh` runs `tests/py_tools/test_build_docs.py` so the guide
+  cannot drift. Removed three empty root `diag-*.txt` runtime markers and
+  gitignored future ones.
 
 ## [0.2.5.12] — Cuphead rendering and input
 
