@@ -506,13 +506,16 @@ static glsl_val_kind parse_glsl_type(const std::string& t) {
   if (t == "sampler3D") return GLSL_T_SAMPLER_3D;
   if (t == "sampler2DShadow") return GLSL_T_SAMPLER_2D_SHADOW;
   if (t == "sampler2DArray") return GLSL_T_SAMPLER_2D_ARRAY;
+  if (t == "sampler2DMS" || t == "isampler2DMS" || t == "usampler2DMS")
+    return GLSL_T_SAMPLER_2D_MS;
   if (t == "image2D" || t == "iimage2D" || t == "uimage2D")
     return GLSL_T_IMAGE_2D;
   return GLSL_T_UNKNOWN;
 }
 
 static bool is_sampler_kind(glsl_val_kind k) {
-  return k >= GLSL_T_SAMPLER_2D && k <= GLSL_T_IMAGE_2D;
+  return (k >= GLSL_T_SAMPLER_2D && k <= GLSL_T_IMAGE_2D) ||
+         k == GLSL_T_SAMPLER_2D_MS;
 }
 static bool is_matrix_kind(glsl_val_kind k) {
   return k >= GLSL_T_MAT2 && k <= GLSL_T_MAT4;
@@ -555,6 +558,7 @@ static const char* hlsl_tex_decl_type(glsl_val_kind k) {
     case GLSL_T_SAMPLER_CUBE: return "TextureCube";
     case GLSL_T_SAMPLER_3D: return "Texture3D";
     case GLSL_T_SAMPLER_2D_ARRAY: return "Texture2DArray";
+    case GLSL_T_SAMPLER_2D_MS: return "Texture2DMS<float4>";
     case GLSL_T_IMAGE_2D: return "RWTexture2D<float4>";
     default: return "Texture2D";
   }
@@ -611,6 +615,8 @@ struct glsl_compiler {
   std::set<std::string> frag_out_names;
   std::set<std::string> vs_in_names;
   std::set<std::string> vs_out_names;
+  std::set<std::string> flat_io_names;
+  std::map<std::string, std::string> block_instance_prefix;
 
   bool compat_mv = false;
   bool compat_proj = false;
@@ -732,12 +738,24 @@ struct glsl_compiler {
     }
     if (fn == "texelFetch" && args.size() >= 2) {
       const std::string tn = tex_name(args[0]);
-      std::string lod = (args.size() >= 3) ? args[2].s : "0";
-      return tn + ".Load(int3(" + args[1].s + ", " + lod + "))";
+      const std::string coord = args[1].s;
+      const std::string lod = (args.size() >= 3) ? args[2].s : "0";
+      switch (args[0].kind) {
+        case GLSL_T_SAMPLER_2D_MS:
+          // texelFetch(MS, ivec2, sample) -> Load(int2, sample)
+          return tn + ".Load(int2(" + coord + "), " + lod + ")";
+        case GLSL_T_SAMPLER_3D:
+          return tn + ".Load(int4(" + coord + ", " + lod + "))";
+        case GLSL_T_SAMPLER_2D_ARRAY:
+          return tn + ".Load(int4(" + coord + ".xyz, " + lod + "))";
+        default:
+          return tn + ".Load(int3(" + coord + ", " + lod + "))";
+      }
     }
-    if (fn == "textureSize" && args.size() >= 2) {
+    if (fn == "textureSize" && !args.empty()) {
       const std::string tn = tex_name(args[0]);
-      return "_gl_texSize_" + tn + "(" + args[1].s + ")";
+      const std::string lod = (args.size() >= 2) ? args[1].s : "0";
+      return "_gl_texSize_" + tn + "(" + lod + ")";
     }
     if (fn == "imageLoad" && args.size() >= 2) {
       return tex_name(args[0]) + "[" + args[1].s + "]";
@@ -814,6 +832,8 @@ struct glsl_compiler {
     if (id == "gl_FragCoord") { *out_k = GLSL_T_VEC4; return "_in.gl_FragCoord"; }
     if (id == "gl_FrontFacing") { *out_k = GLSL_T_BOOL; return "_in.gl_FrontFacing"; }
     if (id == "gl_PointCoord") { *out_k = GLSL_T_VEC2; return "_in.gl_PointCoord"; }
+    if (id == "gl_VertexID") { *out_k = GLSL_T_UINT; return "_in._gl_VertexID"; }
+    if (id == "gl_InstanceID") { *out_k = GLSL_T_UINT; return "_in._gl_InstanceID"; }
     if (id == "gl_GlobalInvocationID") { *out_k = GLSL_T_UVEC3; return "_cs_gid"; }
     if (id == "gl_LocalInvocationID") { *out_k = GLSL_T_UVEC3; return "_cs_tid"; }
     if (id == "gl_WorkGroupID") { *out_k = GLSL_T_UVEC3; return "_cs_wgid"; }
@@ -980,12 +1000,21 @@ glsl_compiler::expr_out glsl_compiler::parse_postfix() {
         e.s = "0";
         e.kind = GLSL_T_INT;
       } else {
-        // Normalize GLSL stpq / rgba aliases to HLSL xyzw safely when not struct member
-        e.s += "." + fld;
-        if (fld.size() == 1) e.kind = GLSL_T_FLOAT;
-        else if (fld.size() == 2) e.kind = GLSL_T_VEC2;
-        else if (fld.size() == 3) e.kind = GLSL_T_VEC3;
-        else if (fld.size() == 4) e.kind = GLSL_T_VEC4;
+        auto bi = block_instance_prefix.find(e.s);
+        if (bi != block_instance_prefix.end()) {
+          // std140/UBO block instance member: flatten `inst.member` to the
+          // unique cbuffer symbol emitted for the declaration.
+          e.s = bi->second + fld;
+          auto st = sym_types.find(fld);
+          if (st != sym_types.end()) e.kind = st->second;
+        } else {
+          // Normalize GLSL stpq / rgba aliases to HLSL xyzw safely when not struct member
+          e.s += "." + fld;
+          if (fld.size() == 1) e.kind = GLSL_T_FLOAT;
+          else if (fld.size() == 2) e.kind = GLSL_T_VEC2;
+          else if (fld.size() == 3) e.kind = GLSL_T_VEC3;
+          else if (fld.size() == 4) e.kind = GLSL_T_VEC4;
+        }
       }
     } else if (match("[")) {
       expr_out idx = parse_expr();
@@ -1361,7 +1390,8 @@ bool glsl_compiler::parse_top_level() {
 
     // Collect storage qualifiers
     bool q_uniform = false, q_in = false, q_out = false, q_varying = false,
-         q_attr = false, q_const = false, q_shared = false, q_buffer = false;
+         q_attr = false, q_const = false, q_shared = false, q_buffer = false,
+         q_flat = false;
     while (cur().type == TK_IDENT &&
            (is_decl_qualifier(cur().text) || cur().text == "buffer")) {
       std::string q = next().text;
@@ -1373,6 +1403,7 @@ bool glsl_compiler::parse_top_level() {
       else if (q == "const") q_const = true;
       else if (q == "shared") q_shared = true;
       else if (q == "buffer") q_buffer = true;
+      else if (q == "flat") q_flat = true;
     }
 
     if (at(";")) { next(); continue; } // e.g. `layout(local_size_x=8) in;`
@@ -1383,9 +1414,14 @@ bool glsl_compiler::parse_top_level() {
       std::string bname = next().text;
       match("{");
       if (q_uniform) {
+        struct block_member {
+          glsl_val_kind kind;
+          std::string name;
+          std::string arr_sfx;
+        };
         int bslot = (explicit_binding >= 0) ? explicit_binding : next_ubo_slot++;
         u32 ubo_sz = 0;
-        std::string body;
+        std::vector<block_member> members;
         while (cur().type != TK_EOF && !at("}")) {
           while (is_decl_qualifier(cur().text)) next();
           std::string ft = next().text;
@@ -1403,18 +1439,26 @@ bool glsl_compiler::parse_top_level() {
             }
             sym_types[fn] = fk;
             hlsl_cbuffer_alloc(ubo_sz, fk, arr);
-            body += "  " + std::string(hlsl_type_str(fk)) + " " + fn + arr_sfx + ";\n";
+            members.push_back({fk, fn, arr_sfx});
             if (!match(",")) break;
           }
           match(";");
         }
         match("}");
         std::string inst;
-        if (cur().type == TK_IDENT) {
-          inst = next().text;
-          // Remap inst.member -> member cleanly via prefix rename?
-        }
+        if (cur().type == TK_IDENT) inst = next().text;
         match(";");
+        std::string body;
+        for (const auto& m : members) {
+          // A named block instance must not collide with plain globals; flatten
+          // `inst.member` to `<Block>_<member>` and remember the instance prefix.
+          const std::string hname =
+              inst.empty() ? m.name : bname + "_" + m.name;
+          sym_types[hname] = m.kind;
+          body += "  " + std::string(hlsl_type_str(m.kind)) + " " + hname +
+                  m.arr_sfx + ";\n";
+        }
+        if (!inst.empty()) block_instance_prefix[inst] = bname + "_";
         char hdr[128];
         snprintf(hdr, sizeof(hdr), "cbuffer %s : register(b%d) {\n",
                  bname.c_str(), bslot + 1);
@@ -1556,10 +1600,12 @@ bool glsl_compiler::parse_top_level() {
         int loc = alloc_output_loc(vname, explicit_loc);
         rename_map[vname] = "_out." + vname;
         vs_out_names.insert(vname);
+        if (q_flat) flat_io_names.insert(vname);
         res.outputs.push_back({vname, vk, loc, arr, 0, 0, -1, false});
       } else if ((q_varying || q_in) && res.stage == GLSL_STAGE_FRAGMENT) {
         int loc = alloc_input_loc(vname, explicit_loc);
         rename_map[vname] = "_in." + vname;
+        if (q_flat) flat_io_names.insert(vname);
         res.inputs.push_back({vname, vk, loc, arr, 0, 0, -1, false});
       } else if (q_out && res.stage == GLSL_STAGE_FRAGMENT) {
         int loc = alloc_output_loc(vname, explicit_loc);
@@ -1640,6 +1686,9 @@ float _gl_mod(float x, float y) { return x - y * floor(x / y); }
 float2 _gl_mod(float2 x, float2 y) { return x - y * floor(x / y); }
 float3 _gl_mod(float3 x, float3 y) { return x - y * floor(x / y); }
 float4 _gl_mod(float4 x, float4 y) { return x - y * floor(x / y); }
+float2 _gl_mod(float2 x, float y) { return x - y * floor(x / y); }
+float3 _gl_mod(float3 x, float y) { return x - y * floor(x / y); }
+float4 _gl_mod(float4 x, float y) { return x - y * floor(x / y); }
 )";
 
 }  // namespace
@@ -1732,17 +1781,16 @@ glsl_compile_result glsl_to_hlsl(const char* source, u32 source_len,
 
   if (stage == GLSL_STAGE_VERTEX) {
     hlsl += "\nstruct VSIn {\n";
-    if (cmp.res.inputs.empty()) {
-      hlsl += "  uint _vid : SV_VertexID;\n";
-    } else {
-      for (const auto& iv : cmp.res.inputs) {
-        hlsl += "  " + std::string(hlsl_local_type_str(iv.kind)) + " " +
-                iv.name + " : TEXCOORD" + std::to_string(iv.location) + ";\n";
-      }
+    hlsl += "  uint _gl_VertexID : SV_VertexID;\n";
+    hlsl += "  uint _gl_InstanceID : SV_InstanceID;\n";
+    for (const auto& iv : cmp.res.inputs) {
+      hlsl += "  " + std::string(hlsl_local_type_str(iv.kind)) + " " +
+              iv.name + " : TEXCOORD" + std::to_string(iv.location) + ";\n";
     }
     hlsl += "};\nstruct VSOut {\n  float4 gl_Position : SV_Position;\n";
     for (const auto& ov : cmp.res.outputs) {
-      hlsl += "  " + std::string(hlsl_local_type_str(ov.kind)) + " " +
+      const char* interp = cmp.flat_io_names.count(ov.name) ? "nointerpolation " : "";
+      hlsl += "  " + std::string(interp) + hlsl_local_type_str(ov.kind) + " " +
               ov.name + " : TEXCOORD" + std::to_string(ov.location) + ";\n";
     }
     hlsl += "};\nVSOut main(VSIn _in) {\n  VSOut _out = (VSOut)0;\n";
@@ -1753,7 +1801,8 @@ glsl_compile_result glsl_to_hlsl(const char* source, u32 source_len,
     if (cmp.res.uses_front_facing) hlsl += "  bool gl_FrontFacing : SV_IsFrontFace;\n";
     if (cmp.point_coord_used) hlsl += "  float2 gl_PointCoord : PSIZE;\n";
     for (const auto& iv : cmp.res.inputs) {
-      hlsl += "  " + std::string(hlsl_local_type_str(iv.kind)) + " " +
+      const char* interp = cmp.flat_io_names.count(iv.name) ? "nointerpolation " : "";
+      hlsl += "  " + std::string(interp) + hlsl_local_type_str(iv.kind) + " " +
               iv.name + " : TEXCOORD" + std::to_string(iv.location) + ";\n";
     }
     hlsl += "};\nstruct PSOut {\n";

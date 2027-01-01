@@ -43,6 +43,7 @@ enum glsl_val_kind : u32 {
   GLSL_T_SAMPLER_2D_SHADOW = 23,
   GLSL_T_SAMPLER_2D_ARRAY = 24,
   GLSL_T_IMAGE_2D = 25,
+  GLSL_T_SAMPLER_2D_MS = 26,
 };
 
 struct glsl_var_desc {

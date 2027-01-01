@@ -19,6 +19,16 @@
   `tests/test_x86_32.cpp` (build-test §3c-bis) checks the encoded
   instructions, flags, SSE lanes and x87 results. Offline only: the
   Geometry Dash DLLs and Xbox hardware were not re-measured.
+- **OpenGL GLSL→HLSL (Godot 3 GLES3 / Love2D / Cocos2d-x):** `glsl_hlsl.cpp`
+  now covers real-world shader idioms: Euclidean `mod(x, y)` (never `fmod`, so
+  Balatro swirl/CRT UVs stay correct on negative coordinates), vector-scalar
+  `mod` overloads, 2-arg `atan` → `atan2` vs 1-arg `atan`, std140 block
+  instances flattened into `cbuffer` members with correct 16-byte reflection
+  offsets, `flat` varyings → `nointerpolation`, `gl_VertexID`/`gl_InstanceID`
+  → `SV_VertexID`/`SV_InstanceID`, and `sampler2DMS`/`sampler3D`/
+  `sampler2DArray` declarations with stage-correct `texelFetch` lowering.
+  Covered by new Love2D/Balatro, Godot 3 GLES3, Cocos2d-x and sampler-fetch
+  cases in `tests/test_opengl.cpp` (`test_opengl`: 204 passed, 0 failed).
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`

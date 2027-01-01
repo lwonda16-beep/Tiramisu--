@@ -1205,7 +1205,8 @@ static void populate_program_reflection(gl_prog_obj& p) {
         pu.name = u.name;
         pu.kind = u.kind;
         pu.array_len = u.array_len;
-        pu.is_sampler = (u.kind >= GLSL_T_SAMPLER_2D && u.kind <= GLSL_T_SAMPLER_2D_ARRAY);
+        pu.is_sampler = (u.kind >= GLSL_T_SAMPLER_2D && u.kind <= GLSL_T_SAMPLER_2D_ARRAY) ||
+                        u.kind == GLSL_T_SAMPLER_2D_MS;
         pu.is_image = (u.kind == GLSL_T_IMAGE_2D);
         pu.sampler_unit = (u.tex_slot >= 0) ? u.tex_slot : 0;
         p.uniforms.push_back(std::move(pu));
