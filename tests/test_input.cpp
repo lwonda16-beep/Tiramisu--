@@ -32,6 +32,7 @@ void* TRT_STDCALL trt_CreateWindowExW(u32, const u16*, const u16*, u32,
 void* TRT_STDCALL trt_SetFocus(void*);
 void* TRT_STDCALL trt_GetFocus(void);
 int TRT_STDCALL trt_ShowWindow(void*, int);
+int TRT_STDCALL trt_DestroyWindow(void*);
 int TRT_STDCALL trt_SetWindowPos(void*, void*, i32, i32, i32, i32, u32);
 int TRT_STDCALL trt_PostMessageW(void*, u32, u64, i64);
 int TRT_STDCALL trt_RegisterRawInputDevices(const void*, u32, u32);
@@ -55,6 +56,16 @@ int TRT_STDCALL trt_ClipCursor(const void* lpRect);
 int TRT_STDCALL trt_GetClipCursor(void* lpRect);
 int TRT_STDCALL trt_SetCursorPos(int x, int y);
 int TRT_STDCALL trt_GetSystemMetrics(int idx);
+void* TRT_STDCALL trt_LoadCursorW(void* inst, const u16* name);
+void* TRT_STDCALL trt_SetCursor(void* hCursor);
+void* TRT_STDCALL trt_SetCapture(void* hwnd);
+void* TRT_STDCALL trt_GetCapture(void);
+int TRT_STDCALL trt_ReleaseCapture(void);
+int TRT_STDCALL trt_TrackMouseEvent(void* lpEventTrack);
+u32 TRT_STDCALL trt_GetDoubleClickTime(void);
+int TRT_STDCALL trt_GetKeyNameTextW(i32 lParam, u16* lpString, int cchSize);
+i16 TRT_STDCALL trt_GetKeyState(int vk);
+i16 TRT_STDCALL trt_GetAsyncKeyState(int vk);
 int TRT_STDCALL trt_SystemParametersInfoW(u32, u32, void*, u32);
 int TRT_STDCALL trt_SystemParametersInfoA(u32, u32, void*, u32);
 u32 TRT_STDCALL trt_GetMessagePos(void);
@@ -83,6 +94,14 @@ static u32 rejected_window_message = 0;
 static i64 window_size_events[4]{};
 static unsigned window_size_count = 0;
 
+
+// Minimal proc for the cursor-capture test: accepts WM_NCCREATE and does not
+// disturb the focus-test counters the later block relies on.
+static i64 TRT_STDCALL grab_window_proc(u64 window, u32 message, u64 other,
+                                        i64 reserved) {
+  (void)window; (void)other; (void)reserved;
+  return message == 0x0081u;  // WM_NCCREATE
+}
 
 static i64 TRT_STDCALL focus_window_proc(u64 window, u32 message, u64 other, i64 reserved) {
   if (message == 0x81u && rejected_window_message == message) return 0;
@@ -586,6 +605,55 @@ int main() {
     trt_ClipCursor(nullptr);
     trt_input_reset_cursor_mode(false);
     while (trt_msg_peek(&drain, true)) {}
+  }
+
+  // LWJGL 2 cursor grab + window input surface (WindowsDisplay.c,
+  // WindowsMouse.c, org_lwjgl_input_Cursor.c): capture, custom cursor,
+  // hover tracking, metrics and key-name decoding.
+  {
+    struct {
+      u32 size; u32 style; void* proc; i32 cls_extra; i32 win_extra;
+      void* instance; void* icon; void* cursor; void* background;
+      const u16* menu; const u16* name; void* small_icon;
+    } grab_cls{};
+    grab_cls.size = sizeof(grab_cls);
+    grab_cls.name = reinterpret_cast<const u16*>(u"TiramisuGrabTest");
+    grab_cls.proc = reinterpret_cast<void*>(&grab_window_proc);
+    trt_RegisterClassExW(&grab_cls);
+    void* grab_win = trt_CreateWindowExW(0, grab_cls.name, nullptr, 0, 0, 0,
+                                         128, 128, nullptr, nullptr, nullptr,
+                                         nullptr);
+    CHECK(grab_win && trt_SetCapture(grab_win) == nullptr &&
+              trt_GetCapture() == grab_win,
+          "SetCapture/GetCapture track the grabbing window");
+    CHECK(trt_ReleaseCapture() == 1 && trt_GetCapture() == nullptr,
+          "ReleaseCapture clears the grab");
+    trt_DestroyWindow(grab_win);
+
+    void* arrow = trt_LoadCursorW(nullptr, (const u16*)(uintptr_t)32512 /*IDC_ARROW*/);
+    void* prev = trt_SetCursor(arrow);
+    CHECK(arrow != nullptr && prev != nullptr, "LoadCursorW/SetCursor install a cursor");
+    CHECK(trt_SetCursor(nullptr) == arrow, "SetCursor returns the previous cursor");
+
+    struct { u32 cbSize; u32 flags; u32 hover_time; void* hwnd; } tme = {20, 1, 0, nullptr};
+    CHECK(trt_TrackMouseEvent(&tme) == 1,
+          "TrackMouseEvent accepts TME_LEAVE tracking");
+
+    CHECK(trt_GetSystemMetrics(0) > 0 && trt_GetSystemMetrics(1) > 0,
+          "GetSystemMetrics screen bounds");
+    CHECK(trt_GetSystemMetrics(19) == 1, "SM_MOUSEPRESENT is true");
+    CHECK(trt_GetDoubleClickTime() > 0, "GetDoubleClickTime returns a window");
+
+    u16 key_name[32] = {};
+    const int name_len = trt_GetKeyNameTextW(0x11 << 16, key_name, 32);
+    CHECK(name_len > 0 && key_name[0] != 0,
+          "GetKeyNameTextW decodes a scan-code lParam");
+
+    trt_input_key_event('K', true);
+    CHECK(trt_GetKeyState('K') < 0 && trt_GetAsyncKeyState('K') < 0,
+          "GetKeyState mirrors the held key");
+    trt_input_key_event('K', false);
+    CHECK(trt_GetKeyState('K') >= 0, "GetKeyState releases with the key");
   }
 
   // PostQuitMessage -> WM_QUIT with hwnd == 0 and GetMessageW == 0

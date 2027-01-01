@@ -1,12 +1,41 @@
 LIBRARY user32
 EXPORTS
+    RegisterClassW
     RegisterClassExW
+    UnregisterClassW
     CreateWindowExW
+    DestroyWindow
     PeekMessageW
     TranslateMessage
     DispatchMessageW
+    DefWindowProcW
     SendMessageW
     GetAsyncKeyState
+    GetKeyState
+    GetKeyboardState
     GetCursorPos
+    SetCursorPos
     GetDC
     ReleaseDC
+    ShowWindow
+    SetForegroundWindow
+    SetFocus
+    GetMessageTime
+    GetClientRect
+    GetWindowRect
+    ClientToScreen
+    AdjustWindowRectEx
+    PostMessageW
+    MapVirtualKeyW
+    ToUnicode
+    GetDesktopWindow
+    GetForegroundWindow
+    ClipCursor
+    GetClipCursor
+    ShowCursor
+    SetCursor
+    GetSystemMetrics
+    SetCapture
+    ReleaseCapture
+    EnumDisplaySettingsW
+    ChangeDisplaySettingsW

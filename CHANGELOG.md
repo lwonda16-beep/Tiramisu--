@@ -134,6 +134,20 @@
   `tools/build-test.sh` runs `tests/py_tools/test_build_docs.py` so the guide
   cannot drift. Removed three empty root `diag-*.txt` runtime markers and
   gitignored future ones.
+- **LWJGL 2 display/input (Slay the Spire, Project Zomboid, Minecraft 1.12.2
+  and earlier):** `guest_opengl.exe` now replays LWJGL 2's
+  `src/native/windows` sequence — `EnumDisplaySettingsW`, `RegisterClassW` +
+  `CreateWindowExW`, `GetDC` + `ChoosePixelFormat`/`DescribePixelFormat`/
+  `SetPixelFormat`, a WGL context made current on the real window DC,
+  `SwapBuffers`, the `PeekMessage`/`Translate`/`Dispatch` pump delivering
+  posted `WM_KEYDOWN`/`WM_MOUSEMOVE` to the guest `WndProc`, keyboard state
+  (`GetKeyboardState`/`MapVirtualKeyW`/`ToUnicode`), cursor clip/position and
+  `ChangeDisplaySettingsW`/`DestroyWindow` teardown. `test_opengl` asserts the
+  new result bits and `test_input` covers the cursor-grab/input surface
+  (`SetCapture`/`GetCapture`/`ReleaseCapture`, `LoadCursorW`/`SetCursor`,
+  `TrackMouseEvent`, `GetSystemMetrics`, `GetDoubleClickTime`,
+  `GetKeyNameTextW`, `GetKeyState`). The existing `user32`/`gdi32`/`opengl32`
+  bridges already served every call; the fixture is the regression proof.
 
 ## [0.2.5.12] — Cuphead rendering and input
 
