@@ -2,6 +2,21 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **ntdll/kernel32 (Unity IL2CPP SEH):** `trt_RtlVirtualUnwind` no longer
+  dereferences guest memory directly. Every stack read (UWOP_PUSH_NONVOL,
+  UWOP_SAVE_NONVOL[_FAR], UWOP_SAVE_XMM128[_FAR], UWOP_PUSH_MACHFRAME and the
+  return-address pops), the 12-byte `RUNTIME_FUNCTION`, the `UNWIND_INFO`
+  header, the whole `UNWIND_CODE` slot array, and the chained/handler tails now
+  go through a kernel-backed fault-safe reader (`process_vm_readv` on Linux,
+  `VirtualQuery`+`memcpy` on UWP). A stale RSP or a `UNWIND_INFO`/`UNWIND_CODE`
+  record that straddles an unmapped page now fails with a named `ehfix:`
+  diagnostic and a clean "no handler" verdict instead of a host SIGSEGV — the
+  exact UnityPlayer/GameAssembly/baselib crash shape (`COMPATIBILITY.md` Go
+  Next entry). A wild `image_base` is rejected up front with its own named
+  diagnostic. `tests/test_unwind_safety.cpp` grows from 6 to 12 cases (25
+  checks): valid minimal unwind still restores rbp/rsp correctly, and malformed
+  metadata, stale RSP, wild base, truncated header/slot table, unmapped
+  SAVE_NONVOL frame and chained self-loop all stop cleanly with no signal.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`

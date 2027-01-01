@@ -7029,6 +7029,47 @@ const u8* safe_unwind_info(const u8* ui, const u8* image_end) {
   if (image_end && ui + 4 > image_end) return nullptr;
   return ui;
 }
+// Kernel-backed guest-memory read: copy `n` bytes from guest address `addr`
+// into `dst`, returning false (dst untouched) instead of faulting the host on
+// an unmapped or guard page. Every stack and UNWIND_INFO read in
+// trt_RtlVirtualUnwind goes through here, so a stale RSP or truncated .pdata
+// produces a clean "unwind failed" verdict instead of a host SIGSEGV (the
+// UnityPlayer MapViewOfFile crash path). `page_readable` alone only proves one
+// byte; a multi-byte read can still straddle into an unmapped page, so the
+// whole range is copied under the kernel's own fault handling.
+bool guest_read(void* dst, u64 addr, size_t n) {
+  if (!dst) return false;
+  if (n == 0) return true;
+  if (!addr) return false;
+#ifdef __linux__
+  struct iovec local { dst, n };
+  struct iovec remote { (void*)(uintptr_t)addr, n };
+  const int saved = errno;
+  const ssize_t r = ::process_vm_readv(::getpid(), &local, 1, &remote, 1, 0);
+  errno = saved;
+  return r == (ssize_t)n;
+#else
+  // Windows/UWP: prove every spanned page is committed + readable before the
+  // copy, so a guard/no-access page fails visibly instead of faulting.
+  const u64 first = addr & ~(u64)0xFFFull;
+  const u64 last = (addr + (u64)n - 1) & ~(u64)0xFFFull;
+  for (u64 page = first;; page += 0x1000ull) {
+    if (!page_readable((const void*)(uintptr_t)page)) return false;
+    if (page >= last) break;
+  }
+  memcpy(dst, (const void*)(uintptr_t)addr, n);
+  return true;
+#endif
+}
+// Named diagnostic for a rejected unwind. Written to stderr; never fatal.
+void ehfix_warn(const char* why, u64 addr, u64 base) {
+  char bl[192];
+  snprintf(bl, sizeof(bl),
+           "ehfix: %s (addr=%llx base=%llx) -> unwind failed cleanly\n", why,
+           (unsigned long long)addr, (unsigned long long)base);
+  ssize_t wrc = ::write(2, bl, strlen(bl));
+  (void)wrc;
+}
 }  // namespace
 
 u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
@@ -7050,11 +7091,33 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
   }
   const trt_runtime_fn* fn = (const trt_runtime_fn*)fn_entry;
   if (!fn || !image_base) {
-    // Leaf function with no .pdata entry: pop return address cleanly.
+    // Leaf function with no .pdata entry: pop return address cleanly. A stale
+    // RSP whose return slot is unmapped must fail cleanly, not fault the host.
     const u64 sp = ctx_gpr(ctx, 4);
+    u64 ret_rip = 0;
+    if (!guest_read(&ret_rip, sp, sizeof(ret_rip))) {
+      ehfix_warn("leaf return slot unreadable (stale RSP?)", sp, 0);
+      if (establisher) *establisher = 0;
+      return 0;
+    }
     if (establisher) *establisher = sp;
-    ctx_set_rip(ctx, *(const u64*)(uintptr_t)sp);
+    ctx_set_rip(ctx, ret_rip);
     ctx_set_gpr(ctx, 4, sp + 8);
+    return 0;
+  }
+  // Reject a wild image base before walking any range derived from it. A
+  // registered guest image or a mapped dynamic-table base is readable;
+  // anything else is a corrupt dispatcher context and is failed with a named
+  // verdict rather than used to synthesize more invalid pointers.
+  if (!ptr_in_guest_image((const void*)(uintptr_t)image_base)) {
+    char bl[160];
+    snprintf(bl, sizeof(bl),
+             "ehfix: image base rejected (base=%llx) -> unwind failed cleanly\n",
+             (unsigned long long)image_base);
+    ssize_t wrc = ::write(2, bl, strlen(bl));
+    (void)wrc;
+    if (handler_data) *handler_data = nullptr;
+    if (establisher) *establisher = 0;
     return 0;
   }
   // fn_entry points into the guest image's .pdata; a garbage entry (stale
@@ -7068,16 +7131,32 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
   bool machframe_popped = false;
   bool is_chained = false;
   bool unwind_failed = false;  // corrupted metadata -> clean failure verdict
+  bool stack_read_failed = false;  // stale RSP -> clean failure verdict
   u64 last_establisher = ctx_gpr(ctx, 4);
   const u8* final_ui = nullptr;
   u8 final_flags = 0;
   u8 final_count = 0;
 
   for (int chain_depth = 0; chain_depth < 32; ++chain_depth) {
-    // fn->unwind is read ONCE here; the fwd-chase below re-validates every
-    // forwarded fn before ITS unwind read (r14=garbage -> +8 unmapped
-    // SIGSEGV, found by test_unwind_safety t2).
-    u32 fn_unwind = fn->unwind;
+    // Read the whole RUNTIME_FUNCTION through the fault-safe reader. The
+    // fwd-chase below re-validates every forwarded fn before ITS unwind read
+    // (r14=garbage -> +8 unmapped SIGSEGV, found by test_unwind_safety t2).
+    // A 4-byte read of `begin` at the very end of a mapped page must not
+    // straddle into an unmapped neighbour, so the full 12-byte struct is
+    // proven readable at once.
+    trt_runtime_fn cur{};
+    if (!guest_read(&cur, (u64)(uintptr_t)fn, sizeof(cur))) {
+      char bl[160];
+      snprintf(bl, sizeof(bl),
+               "ehfix: function entry unreadable (fn=%llx) -> unwind failed "
+               "cleanly\n",
+               (unsigned long long)(uintptr_t)fn);
+      ssize_t wrc = ::write(2, bl, strlen(bl));
+      (void)wrc;
+      unwind_failed = true;
+      break;
+    }
+    u32 fn_unwind = cur.unwind;
     // Chained unwind info: follow the forwarding pointer, but bounded AND
     // validated — a corrupt .pdata can chain to itself (livelock) or into
     // unmapped memory (SIGSEGV on the next `fn->unwind` read; found by the
@@ -7110,7 +7189,19 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
         break;
       }
       fn = (const trt_runtime_fn*)(uintptr_t)next;
-      fn_unwind = fn->unwind;  // validated above
+      // Read the forwarded entry's full struct through the fault-safe reader.
+      if (!guest_read(&cur, next, sizeof(cur))) {
+        char bl[160];
+        snprintf(bl, sizeof(bl),
+                 "ehfix: chained unwind entry unreadable (fn=%llx) -> unwind "
+                 "failed cleanly\n",
+                 (unsigned long long)(uintptr_t)fn);
+        ssize_t wrc = ::write(2, bl, strlen(bl));
+        (void)wrc;
+        unwind_failed = true;
+        break;
+      }
+      fn_unwind = cur.unwind;
     }
     if (unwind_failed) break;
     const u8* ui = (const u8*)(uintptr_t)(image_base + fn_unwind);
@@ -7139,14 +7230,48 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
         break;
       }
     }
-    const u8 flags = ui[0] >> 3;
-    const u8 prolog = ui[1];
-    const u8 count = ui[2];
-    const u8 fp_byte = ui[3];
+    // Read the 4-byte UNWIND_INFO header through the fault-safe reader; the
+    // metadata pointer was range-validated above but a record at the very end
+    // of a mapped page must not straddle into an unmapped neighbour.
+    u8 uhdr[4];
+    if (!guest_read(uhdr, (u64)(uintptr_t)ui, sizeof(uhdr))) {
+      char bl[160];
+      snprintf(bl, sizeof(bl),
+               "ehfix: unwind header unreadable (ui=%llx) -> unwind failed "
+               "cleanly\n",
+               (unsigned long long)(uintptr_t)ui);
+      ssize_t wrc = ::write(2, bl, strlen(bl));
+      (void)wrc;
+      unwind_failed = true;
+      break;
+    }
+    const u8 flags = uhdr[0] >> 3;
+    const u8 prolog = uhdr[1];
+    const u8 count = uhdr[2];
+    const u8 fp_byte = uhdr[3];
     const u8 fpreg = fp_byte & 0x0Fu;
     const u8 fpoff = (fp_byte >> 4) & 0x0Fu;
-    const u64 prolog_off =
-        ctrl_pc >= image_base + fn->begin ? ctrl_pc - (image_base + fn->begin) : 0;
+    const u64 prolog_off = ctrl_pc >= image_base + cur.begin
+                               ? ctrl_pc - (image_base + cur.begin)
+                               : 0;
+    // Read the whole UNWIND_CODE slot array once through the fault-safe
+    // reader (count <= 255 -> at most 510 bytes), so the probe walk and the
+    // main walk never dereference past the mapped metadata page. A truncated
+    // or malformed count fails here with a named verdict.
+    u16 slotbuf[256];
+    const u32 slot_bytes = (u32)count * 2u;
+    if (slot_bytes > sizeof(slotbuf) ||
+        !guest_read(slotbuf, (u64)(uintptr_t)(ui + 4), slot_bytes)) {
+      char bl[160];
+      snprintf(bl, sizeof(bl),
+               "ehfix: unwind slot table unreadable (ui=%llx count=%u) -> "
+               "unwind failed cleanly\n",
+               (unsigned long long)(uintptr_t)ui, (unsigned)count);
+      ssize_t wrc = ::write(2, bl, strlen(bl));
+      (void)wrc;
+      unwind_failed = true;
+      break;
+    }
 
     // Frame base is used by UWOP_SAVE_NONVOL/SAVE_XMM128 and establishes the
     // fixed frame address when fpreg is live.
@@ -7154,7 +7279,7 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
     if (fpreg != 0) {
       bool fp_established = is_chained || (prolog_off >= prolog);
       if (!fp_established) {
-        const u16* probe = (const u16*)(ui + 4);
+        const u16* probe = slotbuf;
         for (u32 k = 0; k < count;) {
           const u8 coff = (u8)(probe[k] & 0xFFu);
           const u8 op = (u8)((probe[k] >> 8) & 0x0Fu);
@@ -7173,7 +7298,7 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
     }
     last_establisher = frame_base;
 
-    const u16* slots = (const u16*)(ui + 4);
+    const u16* slots = slotbuf;
     for (u32 i = 0; i < count;) {
       const u8 code_off = (u8)(slots[i] & 0xFFu);
       const u8 op = (u8)((slots[i] >> 8) & 0x0Fu);
@@ -7188,7 +7313,13 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
         switch (op) {
           case 0: {  // UWOP_PUSH_NONVOL
             const u64 sp = ctx_gpr(ctx, 4);
-            ctx_set_gpr(ctx, info, *(const u64*)(uintptr_t)sp);
+            u64 saved = 0;
+            if (!guest_read(&saved, sp, sizeof(saved))) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
+            ctx_set_gpr(ctx, info, saved);
             ctx_set_gpr(ctx, 4, sp + 8);
             break;
           }
@@ -7211,12 +7342,24 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
           }
           case 4: {  // UWOP_SAVE_NONVOL
             const u64 off = (u64)slots[i + 1] * 8ULL;
-            ctx_set_gpr(ctx, info, *(const u64*)(uintptr_t)(frame_base + off));
+            u64 saved = 0;
+            if (!guest_read(&saved, frame_base + off, sizeof(saved))) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
+            ctx_set_gpr(ctx, info, saved);
             break;
           }
           case 5: {  // UWOP_SAVE_NONVOL_FAR
             const u64 off = (u64)slots[i + 1] | ((u64)slots[i + 2] << 16);
-            ctx_set_gpr(ctx, info, *(const u64*)(uintptr_t)(frame_base + off));
+            u64 saved = 0;
+            if (!guest_read(&saved, frame_base + off, sizeof(saved))) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
+            ctx_set_gpr(ctx, info, saved);
             break;
           }
           case 6:  // UWOP_EPILOG (v2)
@@ -7224,19 +7367,30 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
             break;
           case 8: {  // UWOP_SAVE_XMM128
             const u64 off = (u64)slots[i + 1] * 16ULL;
-            memcpy(ctx_xmm(ctx, info),
-                   (const void*)(uintptr_t)(frame_base + off), 16);
+            if (!guest_read(ctx_xmm(ctx, info), frame_base + off, 16)) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
             break;
           }
           case 9: {  // UWOP_SAVE_XMM128_FAR
             const u64 off = (u64)slots[i + 1] | ((u64)slots[i + 2] << 16);
-            memcpy(ctx_xmm(ctx, info),
-                   (const void*)(uintptr_t)(frame_base + off), 16);
+            if (!guest_read(ctx_xmm(ctx, info), frame_base + off, 16)) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
             break;
           }
           case 10: {  // UWOP_PUSH_MACHFRAME
             const u64 sp = ctx_gpr(ctx, 4) + (info ? 8ULL : 0ULL);
-            const u64* mf = (const u64*)(uintptr_t)sp;
+            u64 mf[4] = {};
+            if (!guest_read(mf, sp, sizeof(mf))) {
+              stack_read_failed = true;
+              unwind_failed = true;
+              break;
+            }
             ctx_set_rip(ctx, mf[0]);
             ctx_set_eflags(ctx, (u32)mf[2]);
             ctx_set_gpr(ctx, 4, mf[3]);
@@ -7247,6 +7401,7 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
             break;
         }
       }
+      if (unwind_failed) break;  // guest read faulted -> clean failure
       i += step;
     }
 
@@ -7261,23 +7416,46 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
     // metadata and produces garbage caller contexts.
     const u32 even_codes = ((u32)count + 1u) & ~1u;
     u32 chain_rva = 0;
-    memcpy(&chain_rva, ui + 4 + even_codes * 2u, 4);
+    if (!guest_read(&chain_rva, (u64)(uintptr_t)(ui + 4 + even_codes * 2u),
+                    sizeof(chain_rva))) {
+      char bl[160];
+      snprintf(bl, sizeof(bl),
+               "ehfix: chained unwind tail unreadable (ui=%llx) -> unwind "
+               "failed cleanly\n",
+               (unsigned long long)(uintptr_t)ui);
+      ssize_t wrc = ::write(2, bl, strlen(bl));
+      (void)wrc;
+      unwind_failed = true;
+      break;
+    }
     fn = (const trt_runtime_fn*)(uintptr_t)(image_base + (u64)chain_rva);
     is_chained = true;
   }
 
   if (unwind_failed) {
-    // Corrupt/unmapped unwind metadata: return "no handler, can't unwind".
-    // The dispatcher turns this into unhandled-exception handling (which the
-    // runtime already routes to the guest's UEF / crash report) instead of
-    // faulting the host inside the unwinder.
+    // Corrupt/unmapped unwind metadata or a stale RSP: return "no handler,
+    // can't unwind". The dispatcher turns this into unhandled-exception
+    // handling (which the runtime already routes to the guest's UEF / crash
+    // report) instead of faulting the host inside the unwinder.
+    if (stack_read_failed) {
+      ehfix_warn("guest stack read fault (stale RSP?)",
+                 ctx_gpr(ctx, 4), image_base);
+    }
     if (handler_data) *handler_data = nullptr;
     if (establisher) *establisher = 0;
     return 0;
   }
   if (!machframe_popped) {
     const u64 sp = ctx_gpr(ctx, 4);
-    ctx_set_rip(ctx, *(const u64*)(uintptr_t)sp);
+    u64 ret_rip = 0;
+    if (!guest_read(&ret_rip, sp, sizeof(ret_rip))) {
+      // Stale RSP: no valid caller frame. Fail cleanly rather than fault.
+      ehfix_warn("return slot unreadable (stale RSP?)", sp, image_base);
+      if (handler_data) *handler_data = nullptr;
+      if (establisher) *establisher = 0;
+      return 0;
+    }
+    ctx_set_rip(ctx, ret_rip);
     ctx_set_gpr(ctx, 4, sp + 8);
   }
   if (establisher) *establisher = last_establisher;
@@ -7286,7 +7464,11 @@ u64 TRT_STDCALL trt_RtlVirtualUnwind(u32 handler_type, u64 image_base,
     const u32 even_codes = ((u32)final_count + 1u) & ~1u;
     const u8* tail = final_ui + 4 + even_codes * 2u;
     u32 handler_rva = 0;
-    memcpy(&handler_rva, tail, 4);
+    if (!guest_read(&handler_rva, (u64)(uintptr_t)tail, sizeof(handler_rva))) {
+      // Handler RVA slot unreadable: report "no handler" rather than fault.
+      if (handler_data) *handler_data = nullptr;
+      return 0;
+    }
     if (handler_data) *handler_data = (void*)(tail + 4);
     return image_base + handler_rva;
   }

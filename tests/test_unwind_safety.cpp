@@ -26,6 +26,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 extern "C" {
 // From bridge_kernel32.cpp (definition) — validated unwinder.
@@ -75,8 +79,10 @@ int main() {
   memset(g_ctx, 0, sizeof(g_ctx));
   establisher = 0xdeadbeef;
   void* garbage_fn = (void*)(uintptr_t)0x000012340000ull;  // unmapped
-  rc = trt_RtlVirtualUnwind(0, 0x180000000ull, 0x180001000ull, garbage_fn,
-                            g_ctx, nullptr, &establisher, nullptr);
+  // A readable image_base so this exercises the garbage-fn rejection (not the
+  // earlier image-base rejection).
+  rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)g_ctx, (u64)(uintptr_t)g_ctx,
+                            garbage_fn, g_ctx, nullptr, &establisher, nullptr);
   CHECK(rc == 0, "garbage fn_entry: return 0 (no handler)");
   CHECK(establisher == 0, "garbage fn_entry: establisher zeroed");
 
@@ -91,11 +97,15 @@ int main() {
   static u8 fake_pdata[16] = {
       0x00, 0x10, 0x00, 0x00,  // fn.begin  rva 0x1000
       0x00, 0x20, 0x00, 0x00,  // fn.end    rva 0x2000
-      0xFF, 0xFF, 0xFF, 0x0F,  // fn.unwind rva 0xFFFFFFF (unmapped)
+      0xFE, 0xFF, 0xFF, 0x0F,  // fn.unwind rva 0xFFFFFFE (even, unmapped)
       0x00, 0x00, 0x00, 0x00}; // pad: past struct end (probe reads +12)
   establisher = 0xdeadbeef;
-  rc = trt_RtlVirtualUnwind(0, 0x180000000ull, 0x180001000ull, fake_pdata,
-                            g_ctx, nullptr, &establisher, nullptr);
+  // image_base = the readable fake_pdata page; +0xFFFFFFE lands outside any
+  // mapping, so this exercises the metadata-range rejection, not the earlier
+  // image-base rejection.
+  rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)fake_pdata,
+                            (u64)(uintptr_t)fake_pdata, fake_pdata, g_ctx,
+                            nullptr, &establisher, nullptr);
   CHECK(rc == 0, "unmapped unwind metadata: return 0 (no crash)");
   CHECK(establisher == 0, "unmapped metadata: establisher zeroed");
 
@@ -116,10 +126,12 @@ int main() {
   // runtime fn: begin=0, unwind = RVA of ui relative to image base. We can't
   // register an image, so pass image_base = (u64)(uintptr_t)ui - 0x1000 and
   // fn->unwind = 0x1000 — the metadata pointer is (image_base+0x1000)=ui.
-  const u64 base = (u64)(uintptr_t)ui - 0x1000ull;
+  // image_base is the unwind-info address itself (a readable static), so the
+  // new image-base validation accepts it and fn->unwind = 0 selects `ui`.
+  const u64 base = (u64)(uintptr_t)ui;
   static u8 rf[16] = {0x00, 0x00, 0x00, 0x00,  // begin rva 0
                       0xFF, 0xFF, 0x00, 0x00,  // end   rva 0xFFFF
-                      0x00, 0x10, 0x00, 0x00,  // unwind rva 0x1000 -> ui
+                      0x00, 0x00, 0x00, 0x00,  // unwind rva 0 -> ui
                       0x00, 0x00, 0x00, 0x00}; // pad past struct end
   // rsp slot holds a return address; PUSH_NONVOL rbp pops [rsp] into rbp.
   // ctx_gpr layout: gpr N at 0x78 + N*8 → rsp(4)=0x98, rbp(5)=0xA0.
@@ -141,23 +153,38 @@ int main() {
   // the kernel readability probe (the exact Go Next shape: metadata RVA so
   // large that image_base + RVA lands in an unmapped page; a range check
   // alone still SIGSEGV'd there — 0x1a4a4894c measured). ----
-  printf("  [t5 unmapped-in-range probe]\n");
+  // A readable image_base with an out-of-bounds UnwindData RVA that lands on a
+  // PROT_NONE page: safe_unwind_info must reject it before any dereference.
+  printf("  [t5 out-of-bounds UnwindData RVA]\n");
   memset(g_ctx, 0, sizeof(g_ctx));
   *(u64*)(g_ctx + 0x98) = (u64)(uintptr_t)&rsp_slot;  // valid rsp
   static u8 rf_unmap[16] = {
       0x00, 0x00, 0x00, 0x00,  // begin rva 0
       0xFF, 0xFF, 0x00, 0x00,  // end   rva 0xFFFF
-      0x00, 0x00, 0x00, 0x0F,  // unwind rva 0x0F000000 (unmapped)
+      0x00, 0x10, 0x00, 0x00,  // unwind rva 0x1000 -> PROT_NONE page
       0x00, 0x00, 0x00, 0x00}; // pad past struct end
   establisher = 0xdeadbeef;
-  rc = trt_RtlVirtualUnwind(0, 0x7f0000000000ull, 0x7f0000001000ull, rf_unmap,
-                            g_ctx, nullptr, &establisher, nullptr);
-  // ui = 0x7f0000000000 + 0x0F000000 = 0x7f00f0000000 — in the accepted range
-  // but (almost certainly) unmapped in this process. The probe must reject
-  // it before the dereference. (If that page happened to be mapped in a
-  // future environment, this still passes — it just exercises real unwind.)
-  CHECK(rc == 0 || rc == 1, "unmapped-in-range metadata: clean verdict, no crash");
-  CHECK(true, "kernel probe: no SIGSEGV (reached here)");
+#if !defined(_WIN32)
+  {
+    const long ps = sysconf(_SC_PAGESIZE);
+    u8* region =
+        (ps > 0) ? (u8*)mmap(nullptr, (size_t)ps * 2, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+                 : (u8*)MAP_FAILED;
+    if (region != MAP_FAILED) {
+      mprotect(region + ps, (size_t)ps, PROT_NONE);
+      // image_base = mapped page; image_base + 0x1000 is PROT_NONE.
+      rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)region,
+                                (u64)(uintptr_t)region, rf_unmap, g_ctx,
+                                nullptr, &establisher, nullptr);
+      CHECK(rc == 0, "out-of-bounds RVA: return 0 (no SIGSEGV)");
+      CHECK(establisher == 0, "out-of-bounds RVA: establisher zeroed");
+      munmap(region, (size_t)ps * 2);
+    }
+  }
+#else
+  CHECK(true, "out-of-bounds RVA: skipped off Linux");
+#endif
 
   // ---- test 6: chained unwind self-loop -> bounded, named verdict ----
   printf("  [t6 chained self-loop]\n");
@@ -165,9 +192,9 @@ int main() {
   static u8 rf_self[16] = {
       0x00, 0x00, 0x00, 0x00,  // begin rva 0
       0xFF, 0xFF, 0x00, 0x00,  // end   rva 0xFFFF
-      0x01, 0x10, 0x00, 0x00,  // unwind RVA 0x1001 (chained -> self)
+      0x01, 0x00, 0x00, 0x00,  // unwind RVA 0x0001 (chained, offset 0 -> self)
       0x00, 0x00, 0x00, 0x00}; // pad past struct end
-  const u64 self_base = (u64)(uintptr_t)rf_self - 0x1000ull;  // -> chain lands on rf_self
+  const u64 self_base = (u64)(uintptr_t)rf_self;  // chain lands on rf_self
   memset(g_ctx, 0, sizeof(g_ctx));
   *(u64*)(g_ctx + 0x98) = (u64)(uintptr_t)&rsp_slot;
   establisher = 0xdeadbeef;
@@ -175,6 +202,115 @@ int main() {
                             nullptr, &establisher, nullptr);
   CHECK(rc == 0, "chained self-loop: return 0 (unwind failed cleanly)");
   CHECK(establisher == 0, "chained self-loop: establisher zeroed");
+
+  // ---- test 7: wild image_base rejected before any range walk ----
+  printf("  [t7 wild image_base]\n");
+  memset(g_ctx, 0, sizeof(g_ctx));
+  *(u64*)(g_ctx + 0x98) = (u64)(uintptr_t)&rsp_slot;
+  static u8 rf_ok[16] = {0};  // readable FunctionEntry
+  establisher = 0xdeadbeef;
+  rc = trt_RtlVirtualUnwind(0, 0x1234ull, 0x180001000ull, rf_ok, g_ctx,
+                            nullptr, &establisher, nullptr);
+  CHECK(rc == 0, "wild image_base: return 0 (no crash)");
+  CHECK(establisher == 0, "wild image_base: establisher zeroed");
+
+  // ---- test 8: stale RSP in the leaf (no .pdata) path ----
+  printf("  [t8 stale RSP leaf]\n");
+  memset(g_ctx, 0, sizeof(g_ctx));
+  *(u64*)(g_ctx + 0x98) = 0x1ull;  // unmapped return-address slot
+  establisher = 0xdeadbeef;
+  rc = trt_RtlVirtualUnwind(0, 0, 0, nullptr, g_ctx, nullptr, &establisher,
+                            nullptr);
+  CHECK(rc == 0, "stale RSP leaf: return 0 (no host fault)");
+  CHECK(establisher == 0, "stale RSP leaf: establisher zeroed");
+
+  // ---- test 9: stale RSP in the UWOP_PUSH_NONVOL stack read ----
+  printf("  [t9 stale RSP unwind read]\n");
+  memset(g_ctx, 0, sizeof(g_ctx));
+  *(u64*)(g_ctx + 0x98) = 0x1ull;  // frame/stack base unmapped
+  *(u64*)(g_ctx + 0xA0) = 0x11111111ull;
+  establisher = 0xdeadbeef;
+  rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)ui, (u64)(uintptr_t)ui + 0x800,
+                            rf, g_ctx, nullptr, &establisher, nullptr);
+  CHECK(rc == 0, "stale RSP unwind: return 0 (no host fault)");
+  CHECK(establisher == 0, "stale RSP unwind: establisher zeroed");
+
+  // ---- test 10: UNWIND_INFO header straddling a PROT_NONE page ----
+  // (the guest_read range copy must fail rather than let a 4-byte ui[0..3]
+  // read cross into an unmapped neighbour)
+  printf("  [t10 truncated UNWIND_INFO header]\n");
+#if !defined(_WIN32)
+  {
+    const long ps = sysconf(_SC_PAGESIZE);
+    if (ps > 0) {
+      u8* region = (u8*)mmap(nullptr, (size_t)ps * 2, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (region != MAP_FAILED) {
+        mprotect(region + ps, (size_t)ps, PROT_NONE);
+        u8* ui_hdr = region + ps - 2;  // 4-byte header straddles the boundary
+        ui_hdr[0] = 0x01;
+        ui_hdr[1] = 0x02;
+        static u8 rf_hdr[16] = {0};  // begin=end=unwind=0
+        memset(g_ctx, 0, sizeof(g_ctx));
+        *(u64*)(g_ctx + 0x98) = (u64)(uintptr_t)&rsp_slot;
+        establisher = 0xdeadbeef;
+        rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)ui_hdr,
+                                  (u64)(uintptr_t)ui_hdr, rf_hdr, g_ctx,
+                                  nullptr, &establisher, nullptr);
+        CHECK(rc == 0, "truncated header: return 0 (no SIGSEGV)");
+        CHECK(establisher == 0, "truncated header: establisher zeroed");
+        munmap(region, (size_t)ps * 2);
+      }
+    }
+  }
+#endif
+
+  // ---- test 11: UWOP_SAVE_NONVOL frame read from an unmapped address ----
+  printf("  [t11 SAVE_NONVOL unmapped frame]\n");
+  {
+    static u8 ui_sv[8] = {0x01, 0x02, 0x01, 0x00,  // version 1, prolog 2, count 1
+                          0x00, 0x54, 0x00, 0x00}; // UWOP_SAVE_NONVOL rbp, off 0
+    static u8 rf_sv[16] = {0};                     // begin/end/unwind 0
+    memset(g_ctx, 0, sizeof(g_ctx));
+    *(u64*)(g_ctx + 0x98) = 0x1ull;  // frame base (rsp) unmapped
+    *(u64*)(g_ctx + 0xA0) = 0x22222222ull;
+    establisher = 0xdeadbeef;
+    rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)ui_sv,
+                              (u64)(uintptr_t)ui_sv, rf_sv, g_ctx, nullptr,
+                              &establisher, nullptr);
+    CHECK(rc == 0, "SAVE_NONVOL unmapped: return 0 (no SIGSEGV)");
+    CHECK(establisher == 0, "SAVE_NONVOL unmapped: establisher zeroed");
+  }
+
+  // ---- test 12: slot table count spills past the mapped page ----
+  printf("  [t12 truncated slot table]\n");
+#if !defined(_WIN32)
+  {
+    const long ps = sysconf(_SC_PAGESIZE);
+    if (ps > 0) {
+      u8* region = (u8*)mmap(nullptr, (size_t)ps * 2, PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (region != MAP_FAILED) {
+        mprotect(region + ps, (size_t)ps, PROT_NONE);
+        u8* ui_slots = region + ps - 4;  // header ends exactly at the boundary
+        ui_slots[0] = 0x01;
+        ui_slots[1] = 0x02;
+        ui_slots[2] = 0x10;  // count 16 -> 32 slot bytes past the boundary
+        ui_slots[3] = 0x00;
+        static u8 rf_slots[16] = {0};
+        memset(g_ctx, 0, sizeof(g_ctx));
+        *(u64*)(g_ctx + 0x98) = (u64)(uintptr_t)&rsp_slot;
+        establisher = 0xdeadbeef;
+        rc = trt_RtlVirtualUnwind(0, (u64)(uintptr_t)ui_slots,
+                                  (u64)(uintptr_t)ui_slots, rf_slots, g_ctx,
+                                  nullptr, &establisher, nullptr);
+        CHECK(rc == 0, "truncated slots: return 0 (no SIGSEGV)");
+        CHECK(establisher == 0, "truncated slots: establisher zeroed");
+        munmap(region, (size_t)ps * 2);
+      }
+    }
+  }
+#endif
 
   printf("  result: %d passed, %d failed\n", g_pass, g_fail);
   return g_fail ? 1 : 0;
