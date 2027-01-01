@@ -1890,4 +1890,16 @@ clang++ -std=c++20 -O2 -Wall -no-pie   tests/test_winhttp_websocket.cpp "$out/li
 clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_https_streaming.cpp "$out/libtrt.a" -lpthread \
   -o "$out/test_https_streaming"
+
+# --- 79. Mono facade packaging gate: proves the v0.2.71.0 Celeste regression ---
+#         (symlinked facades dropped by makemsix) is rejected by the shared
+#         check_mono_layout.sh, that all 8 facades + mscorlib are required
+#         MZ/PE files, and that build-host.sh/pack.sh invoke the checker. ---
+bash tools/test_mono_facade_gate.sh
 "$out/test_https_streaming"
+
+# --- 79. Mono facade packaging gate: proves the v0.2.71.0 Celeste regression ---
+#         (symlinked facades dropped by makemsix) is rejected by the shared
+#         check_mono_layout.sh, that all 8 facades + mscorlib are required
+#         MZ/PE files, and that build-host.sh/pack.sh invoke the checker. ---
+bash tools/test_mono_facade_gate.sh

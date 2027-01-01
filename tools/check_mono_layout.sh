@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tiramisu/tools/check_mono_layout.sh — a packaged Mono framework must hold
-# REAL assemblies, not symlinks.
+# REAL assemblies, not symlinks, and each assembly must carry a valid MZ/PE
+# header (a 0-byte or non-PE stub is not loadable).
 #
 # Debian/Ubuntu ship /usr/lib/mono/4.5/System.dll, System.Core.dll,
 # System.Xml.dll, System.Configuration.dll, System.Security.dll,
@@ -18,13 +19,19 @@
 # usage: check_mono_layout.sh <mono-dir> [--msix]
 #   <mono-dir> is the directory that CONTAINS 4.5/ (e.g. out/layout/mono or
 #   <extracted msix>/mono).
-# exit 0 = every required assembly is a real regular file > 64 KB
-# exit 6 = a required assembly is missing, a symlink, or implausibly small
+# exit 0 = every required assembly is a real regular file with a valid MZ/PE
+#          header and is not a stub/truncated copy
+# exit 6 = a required assembly is missing, a symlink, non-regular, too small,
+#          or lacks a valid MZ/PE header
 set -euo pipefail
 
 mono="${1:-}"
 if [[ -z "$mono" ]]; then
-  echo "usage: check_mono_layout.sh <mono-dir>" >&2
+  echo "usage: check_mono_layout.sh <mono-dir> [--msix]" >&2
+  exit 2
+fi
+if [[ -n "${2:-}" && "$2" != "--msix" ]]; then
+  echo "usage: check_mono_layout.sh <mono-dir> [--msix]" >&2
   exit 2
 fi
 
@@ -33,18 +40,59 @@ fi
   exit 6
 }
 
-# The four assemblies every FNA/managed-XNA title touches at startup. These
-# are exactly the four v0.2.71.0 was missing.
+# Every facade Debian/Ubuntu ships as a symlink into ../gac, plus mscorlib.
+# v0.2.71.0 lost all eight facades to `makemsix` dropping the links.
+required=(
+  mscorlib
+  System
+  System.Core
+  System.Xml
+  System.Configuration
+  System.Security
+  System.Numerics
+  Mono.Security
+  Mono.Btls.Interface
+)
+
+# Smallest real 4.5-profile assembly here is Mono.Btls.Interface.dll (~22 KB).
+# A 4 KB floor rejects 0-byte/truncated stubs without rejecting real facades.
+min_size=4096
+
+check_pe_header() {
+  local f="$1"
+  python3 - "$f" <<'PY'
+import struct, sys
+p = sys.argv[1]
+try:
+    with open(p, "rb") as fh:
+        dos = fh.read(64)
+        if len(dos) < 64 or dos[:2] != b"MZ":
+            raise ValueError("missing MZ header")
+        lfanew = struct.unpack_from("<I", dos, 0x3C)[0]
+        fh.seek(0, 2)
+        size = fh.tell()
+        if lfanew < 64 or lfanew + 24 > size:
+            raise ValueError("PE header offset out of range (e_lfanew=%d, size=%d)" % (lfanew, size))
+        fh.seek(lfanew)
+        pe = fh.read(24)
+        if len(pe) < 24 or pe[:4] != b"PE\0\0":
+            raise ValueError("missing PE signature at offset %d" % lfanew)
+except Exception as exc:
+    sys.stderr.write(str(exc) + "\n")
+    sys.exit(1)
+PY
+}
+
 fail=0
-for asm in mscorlib System System.Core System.Xml; do
+for asm in "${required[@]}"; do
   f="$mono/4.5/$asm.dll"
-  if [[ ! -e "$f" ]]; then
-    echo "FAIL mono layout: $f is missing" >&2
+  if [[ -L "$f" ]]; then
+    echo "FAIL mono layout: $f is a symlink (copy with 'cp -rL'; makemsix drops links)" >&2
     fail=1
     continue
   fi
-  if [[ -L "$f" ]]; then
-    echo "FAIL mono layout: $f is a symlink (copy with 'cp -rL'; makemsix drops links)" >&2
+  if [[ ! -e "$f" ]]; then
+    echo "FAIL mono layout: $f is missing" >&2
     fail=1
     continue
   fi
@@ -54,10 +102,13 @@ for asm in mscorlib System System.Core System.Xml; do
     continue
   fi
   size=$(stat -c %s "$f" 2>/dev/null || echo 0)
-  # A real 4.5-profile facade is 60-1200 KB. Anything under 64 KB is a stub
-  # or a truncated copy.
-  if [[ "$size" -lt 65536 ]]; then
-    echo "FAIL mono layout: $f is $size bytes (expected > 65536: truncated/dereferenced copy)" >&2
+  if [[ "$size" -lt "$min_size" ]]; then
+    echo "FAIL mono layout: $f is $size bytes (expected >= $min_size: stub/truncated copy)" >&2
+    fail=1
+    continue
+  fi
+  if ! reason=$(check_pe_header "$f" 2>&1); then
+    echo "FAIL mono layout: $f is not a valid PE assembly ($reason)" >&2
     fail=1
   fi
 done
@@ -72,4 +123,4 @@ if [[ -n "$links" ]]; then
 fi
 
 [[ "$fail" -eq 0 ]] || exit 6
-echo "OK mono layout: mscorlib/System/System.Core/System.Xml are real files in $mono/4.5"
+echo "OK mono layout: ${#required[@]} required assemblies are real MZ/PE files in $mono/4.5"

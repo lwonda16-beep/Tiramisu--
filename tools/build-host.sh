@@ -246,15 +246,10 @@ mkdir -p "$out/layout/mono" "$out/layout/etc/mono"
 # Version=4.0.0.0'") - exactly the Celeste regression shipped in v0.2.71.0.
 cp -rL "$MONO_FW/4.5" "$out/layout/mono/"
 [[ -d "$MONO_FW/gac" ]] && cp -rL "$MONO_FW/gac" "$out/layout/mono/"
-# Packaging gate: a linked-away facade must fail here, not on a user's console.
-for mono_asm in mscorlib System System.Core System.Xml; do
-  f="$out/layout/mono/4.5/$mono_asm.dll"
-  [[ -f "$f" && ! -L "$f" ]] \
-    || { echo "ERROR: mono/4.5/$mono_asm.dll missing or still a symlink (make sure cp -rL is in use)" >&2; exit 6; }
-  size=$(stat -c %s "$f")
-  [[ "$size" -gt 65536 ]] \
-    || { echo "ERROR: mono/4.5/$mono_asm.dll is $size bytes - truncated/dereferenced copy" >&2; exit 6; }
-done
+# Packaging gate: a linked-away, missing, truncated or non-PE facade must fail
+# here, not on a user's console. Shared with pack.sh so the rule cannot drift.
+bash "$here/tools/check_mono_layout.sh" "$out/layout/mono" \
+  || { echo "ERROR: Mono layout check failed; refusing to package a broken framework" >&2; exit 6; }
 [[ -f /etc/mono/config ]] && cp /etc/mono/config "$out/layout/etc/mono/config"
 # FNA substitutes for XNA 4.0 (Celeste and other managed XNA titles). The
 # offline gate sets mono_host.cfg.assemblies_path to third_party/fna/out;
