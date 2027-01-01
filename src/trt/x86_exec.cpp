@@ -375,7 +375,6 @@ static inline void sse_arith_f32(int op, uint8_t* d, const uint8_t* s, int n) {
             case VA_MAX: a[i] = a[i] > b[i] ? a[i] : b[i]; break;
         }
     }
-    memset(d, 0, 16);
     memcpy(d, a, sizeof(float) * (n < 4 ? n : 4));
     (void)b;
 }
@@ -393,7 +392,6 @@ static inline void sse_arith_f64(int op, uint8_t* d, const uint8_t* s, int n) {
             case VA_MAX: a[i] = a[i] > b[i] ? a[i] : b[i]; break;
         }
     }
-    memset(d, 0, 16);
     memcpy(d, a, sizeof(double) * (n < 2 ? n : 2));
     (void)b;
 }
@@ -1374,10 +1372,24 @@ int x86_step(x86_context* ctx) {
             if (op2 == 0x10 || op2 == 0x11) {
                 uint8_t modrm = x86_mem_read8(ctx, ctx->regs.eip++);
                 int dst = modrm_reg(modrm);
-                uint8_t buf[16] = {0};
                 int nbytes = (rep == 1) ? 4 : (rep == 2) ? 8 : 16;
-                if (op2 == 0x10) { sse_fetch(ctx, modrm, buf); memcpy(ctx->regs.xmm[dst], buf, nbytes); }
-                else { memcpy(buf, ctx->regs.xmm[dst], nbytes); sse_store_n(ctx, modrm, buf, nbytes); }
+                if (op2 == 0x10) {
+                    if ((rep == 1 || rep == 2) && modrm_mod(modrm) != 3) {
+                        int c = 0;
+                        uint32_t a = calc_ea(ctx, modrm, &c);
+                        ctx->regs.eip += c - 1;
+                        memset(ctx->regs.xmm[dst], 0, 16);
+                        xg_read(ctx, a, ctx->regs.xmm[dst], nbytes);
+                    } else {
+                        uint8_t buf[16] = {0};
+                        sse_fetch(ctx, modrm, buf);
+                        memcpy(ctx->regs.xmm[dst], buf, nbytes);
+                    }
+                } else {
+                    uint8_t buf[16] = {0};
+                    memcpy(buf, ctx->regs.xmm[dst], nbytes);
+                    sse_store_n(ctx, modrm, buf, nbytes);
+                }
                 return 0;
             }
             // ---- MOVAPS / MOVAPD (0x28 load, 0x29 store) ----
@@ -1549,9 +1561,9 @@ int x86_step(x86_context* ctx) {
                 int32_t iv;
                 if (modrm_mod(modrm) == 3) iv = (int32_t)*x86_reg_ptr(ctx, modrm_rm(modrm));
                 else { int c = 0; uint32_t a = calc_ea(ctx, modrm, &c); ctx->regs.eip += c - 1; iv = (int32_t)x86_mem_read32(ctx, a); }
-                if (rep == 2) { double d = (double)iv; memcpy(ctx->regs.xmm[dst], &d, 8); }
+                if (rep == 2) { memset(ctx->regs.xmm[dst], 0, 16); double d = (double)iv; memcpy(ctx->regs.xmm[dst], &d, 8); }
                 else if (p66) { float f[4] = {(float)iv, 0, 0, 0}; memcpy(ctx->regs.xmm[dst], f, 16); }
-                else if (rep == 1) { float f = (float)iv; memcpy(ctx->regs.xmm[dst], &f, 4); }
+                else if (rep == 1) { memset(ctx->regs.xmm[dst], 0, 16); float f = (float)iv; memcpy(ctx->regs.xmm[dst], &f, 4); }
                 else { ctx->regs.mm[dst] = (uint64_t)(uint32_t)iv; }
                 return 0;
             }
@@ -3178,7 +3190,7 @@ int x86_step(x86_context* ctx) {
                 // 100=FCHS/FABS/FTST/FXAM, 101=FLD1/FLDZ/etc, 110=F2XM1/etc, 111=...
                 switch (regop) {
                     case 0: // FLD ST(i)
-                        fpu_push(ctx, fpu_st(ctx, rm + 1)); // +1 because after push
+                        fpu_push(ctx, fpu_st(ctx, rm));
                         break;
                     case 1: { // FXCH ST(i)
                         double t = fpu_st(ctx, 0);
@@ -3237,18 +3249,19 @@ int x86_step(x86_context* ctx) {
                     case 5: { // FUCOMI
                         double st0 = fpu_st(ctx, 0);
                         double sti = fpu_st(ctx, rm);
-                        ctx->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF);
-                        if (st0 < sti) ctx->regs.eflags |= X86_CF;
-                        if (st0 == sti) ctx->regs.eflags |= X86_ZF;
-                        // parity for unordered
+                        ctx->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF | X86_OF | X86_SF | X86_AF);
+                        if (st0 != st0 || sti != sti) ctx->regs.eflags |= (X86_ZF | X86_PF | X86_CF);
+                        else if (st0 < sti) ctx->regs.eflags |= X86_CF;
+                        else if (st0 == sti) ctx->regs.eflags |= X86_ZF;
                         break;
                     }
                     case 6: { // FCOMI
                         double st0 = fpu_st(ctx, 0);
                         double sti = fpu_st(ctx, rm);
-                        ctx->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF);
-                        if (st0 < sti) ctx->regs.eflags |= X86_CF;
-                        if (st0 == sti) ctx->regs.eflags |= X86_ZF;
+                        ctx->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF | X86_OF | X86_SF | X86_AF);
+                        if (st0 != st0 || sti != sti) ctx->regs.eflags |= (X86_ZF | X86_PF | X86_CF);
+                        else if (st0 < sti) ctx->regs.eflags |= X86_CF;
+                        else if (st0 == sti) ctx->regs.eflags |= X86_ZF;
                         break;
                     }
                 }
@@ -3273,11 +3286,11 @@ int x86_step(x86_context* ctx) {
             } else if (op == 0xDE) {
                 switch (regop) {
                     case 0: // FADDP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, rm + 1) + fpu_st(ctx, 0));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, rm) + fpu_st(ctx, 0));
                         fpu_pop(ctx);
                         break;
                     case 1: // FMULP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, rm + 1) * fpu_st(ctx, 0));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, rm) * fpu_st(ctx, 0));
                         fpu_pop(ctx);
                         break;
                     case 3: // FCOMPP
@@ -3292,19 +3305,19 @@ int x86_step(x86_context* ctx) {
                         }
                         break;
                     case 4: // FSUBP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, rm + 1) - fpu_st(ctx, 0));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, rm) - fpu_st(ctx, 0));
                         fpu_pop(ctx);
                         break;
                     case 5: // FSUBRP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, 0) - fpu_st(ctx, rm + 1));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, 0) - fpu_st(ctx, rm));
                         fpu_pop(ctx);
                         break;
                     case 6: // FDIVP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, rm + 1) / fpu_st(ctx, 0));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, rm) / fpu_st(ctx, 0));
                         fpu_pop(ctx);
                         break;
                     case 7: // FDIVRP
-                        fpu_set_st(ctx, rm + 1, fpu_st(ctx, 0) / fpu_st(ctx, rm + 1));
+                        fpu_set_st(ctx, rm, fpu_st(ctx, 0) / fpu_st(ctx, rm));
                         fpu_pop(ctx);
                         break;
                 }
@@ -3313,6 +3326,17 @@ int x86_step(x86_context* ctx) {
                     case 4: // FNSTSW AX
                         ctx->regs.eax = (ctx->regs.eax & 0xFFFF0000) | ctx->regs.fpu_sw;
                         break;
+                    case 5: // FUCOMIP
+                    case 6: { // FCOMIP
+                        double st0 = fpu_st(ctx, 0);
+                        double sti = fpu_st(ctx, rm);
+                        ctx->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF | X86_OF | X86_SF | X86_AF);
+                        if (st0 != st0 || sti != sti) ctx->regs.eflags |= (X86_ZF | X86_PF | X86_CF);
+                        else if (st0 < sti) ctx->regs.eflags |= X86_CF;
+                        else if (st0 == sti) ctx->regs.eflags |= X86_ZF;
+                        fpu_pop(ctx);
+                        break;
+                    }
                 }
             }
         } else {

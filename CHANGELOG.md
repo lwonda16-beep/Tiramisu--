@@ -86,6 +86,21 @@
   by `tests/test_tls_threads.cpp` (parked worker threads observe a late high-index
   template, zero-fill sizing, per-thread isolation, and oversized-raw clamping).
   Xbox hardware behavior remains unverified.
+
+- **PE32 x86 JIT:** decode and execute hot SSE/SSE2 scalar and packed float
+  instructions (`movss`/`movsd`, `add/sub/mul/div` in scalar single/double and
+  packed single/double, `xorps`/`movaps`/`movups`, `comiss`/`ucomiss`/
+  `comisd`/`ucomisd`, `cvtsi2ss`/`cvtsi2sd`, `cvttss2si`/`cvttsd2si`,
+  `cvtss2sd`/`cvtsd2ss`) and common x87 FPU operations (`fld`/`fstp`,
+  `fadd`/`fsub`/`fmul`/`fdiv`, pop forms, and `fcomip`) inside basic blocks,
+  with direct JMP/JCC block-to-block chaining bounded by the step budget,
+  stop flag, and `code_epoch` invalidation. The interpreter's scalar SSE
+  upper-lane preservation, scalar load upper-lane zeroing, `cvtsi2*` upper
+  zeroing, x87 pop-stack index, and x87 compare flags were aligned so both
+  engines are bit-exact. `tests/test_pe32.cpp` adds SSE/SSE2, x87, and
+  chaining parity regressions that compare full CPU state and memory against
+  `x86_step()` and check reduced block exits. Unsupported encodings still end
+  the block before the opcode and fall back to `x86_step()`.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and calls the shared `tools/check_mono_layout.sh`, which requires

@@ -16,6 +16,7 @@
 //   * 32-bit flags come from the same helpers the interpreter uses.
 #include "x86_cpu.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,11 +41,34 @@ enum {
     J_REP_MOVSB, J_REP_MOVSD, J_REP_STOSB, J_REP_STOSD,
     J_CDQ, J_BSWAP, J_XCHG, J_IMUL_RM, J_IMUL_RMI,
     J_SHIFT32, J_SHIFT8, J_GRP3_32,
+    J_SSE_MOV, J_SSE_ARITH, J_SSE_BITWISE, J_SSE_COMIS, J_SSE_CVT,
+    J_FPU,
     J_JMP, J_JCC, J_JMP_R, J_CALL_R, J_CALL_REL, J_RET, J_RET_I,
     J_HLT
 };
 
+// SSE/SSE2 scalar and packed operations.
+enum {
+    JIT_SSE_F32_PACKED = 0, JIT_SSE_F32_SCALAR = 1,
+    JIT_SSE_F64_PACKED = 2, JIT_SSE_F64_SCALAR = 3
+};
+enum {
+    JIT_SSE_ADD = 0, JIT_SSE_MUL, JIT_SSE_SUB, JIT_SSE_DIV,
+    JIT_SSE_SQRT, JIT_SSE_MIN, JIT_SSE_MAX
+};
+enum {
+    JIT_SSE_MOV16_LOAD = 0, JIT_SSE_MOV16_STORE,
+    JIT_SSE_MOVSS_LOAD, JIT_SSE_MOVSS_STORE,
+    JIT_SSE_MOVSD_LOAD, JIT_SSE_MOVSD_STORE
+};
+enum {
+    JIT_CVT_SI2SS = 0, JIT_CVT_SI2SD,
+    JIT_CVT_TSS2SI, JIT_CVT_TSD2SI,
+    JIT_CVT_SS2SD, JIT_CVT_SD2SS
+};
+
 enum { JIT_MAX_OPS = 64 };
+enum { JIT_MAX_CHAIN = 64 };
 enum { JIT_BUCKETS = 1024 };
 enum { JIT_NO_REG = 0xFF };
 
@@ -60,6 +84,7 @@ struct jit_op {
     uint8_t ea_idx;   // JIT_NO_REG when absent
     uint8_t ea_scale; // 1/2/4/8
     uint8_t ea_fs;    // FS segment override
+    uint8_t opc;      // SSE width/mode or x87 opcode family
     int32_t ea_disp;
     uint32_t imm;
     uint32_t target;
@@ -152,15 +177,16 @@ static int jit_decode(x86_context* c, uint32_t va, jit_op* op) {
     if (!x86_span_mapped(c, va, 16)) return 0;
 
     uint32_t p = va;
-    int fs = 0;
-    uint8_t b = (uint8_t)jit_rd8(c, p);
-
-    // Segment prefixes are modelled; everything else (operand/address size,
-    // REP, LOCK, CS/DS/SS/ES overrides) falls back to the interpreter.
-    while (b == 0x64 || b == 0x65) {
-        fs = (b == 0x64);
-        p++;
+    int fs = 0, p66 = 0, rep = 0;
+    uint8_t b;
+    for (;;) {
         b = (uint8_t)jit_rd8(c, p);
+        if (b == 0x64) { fs = 1; p++; continue; }
+        if (b == 0x65) { fs = 0; p++; continue; }
+        if (b == 0x66) { p66 = 1; p++; continue; }
+        if (b == 0xF3) { rep = 1; p++; continue; }
+        if (b == 0xF2) { rep = 2; p++; continue; }
+        break;
     }
     op->ea_fs = (uint8_t)fs;
 
@@ -168,24 +194,26 @@ static int jit_decode(x86_context* c, uint32_t va, jit_op* op) {
     p++;
 
     // ---- one-byte opcodes ----
-    if (opcode == 0x90) { op->kind = J_NOP; return (int)(p - va); }
-    if (opcode == 0xFC) { op->kind = J_CLD; return (int)(p - va); }
-    if (opcode == 0xFD) { op->kind = J_STD; return (int)(p - va); }
-    if (!fs) {
-        if (opcode == 0xA4) { op->kind = J_MOVSB; return (int)(p - va); }
-        if (opcode == 0xA5) { op->kind = J_MOVSD; return (int)(p - va); }
-        if (opcode == 0xAA) { op->kind = J_STOSB; return (int)(p - va); }
-        if (opcode == 0xAB) { op->kind = J_STOSD; return (int)(p - va); }
-        if (opcode == 0xF3) {
-            const uint8_t b2 = (uint8_t)jit_rd8(c, p);
-            if (b2 == 0x90) { op->kind = J_NOP; p++; return (int)(p - va); }
-            if (b2 == 0xA4) { op->kind = J_REP_MOVSB; p++; return (int)(p - va); }
-            if (b2 == 0xA5) { op->kind = J_REP_MOVSD; p++; return (int)(p - va); }
-            if (b2 == 0xAA) { op->kind = J_REP_STOSB; p++; return (int)(p - va); }
-            if (b2 == 0xAB) { op->kind = J_REP_STOSD; p++; return (int)(p - va); }
+    if (opcode != 0x0F) {
+        // 0x66/F2/F3 are modelled only as mandatory SSE prefixes (and the F3
+        // pause/string forms); other prefixed one-byte forms defer to x86_step.
+        if (p66 || rep == 2) return 0;
+        if (rep == 1) {
+            if (opcode == 0x90) { op->kind = J_NOP; return (int)(p - va); }
+            if (opcode == 0xA4) { op->kind = J_REP_MOVSB; return (int)(p - va); }
+            if (opcode == 0xA5) { op->kind = J_REP_MOVSD; return (int)(p - va); }
+            if (opcode == 0xAA) { op->kind = J_REP_STOSB; return (int)(p - va); }
+            if (opcode == 0xAB) { op->kind = J_REP_STOSD; return (int)(p - va); }
             return 0;
         }
     }
+    if (opcode == 0x90) { op->kind = J_NOP; return (int)(p - va); }
+    if (opcode == 0xFC) { op->kind = J_CLD; return (int)(p - va); }
+    if (opcode == 0xFD) { op->kind = J_STD; return (int)(p - va); }
+    if (opcode == 0xA4) { op->kind = J_MOVSB; return (int)(p - va); }
+    if (opcode == 0xA5) { op->kind = J_MOVSD; return (int)(p - va); }
+    if (opcode == 0xAA) { op->kind = J_STOSB; return (int)(p - va); }
+    if (opcode == 0xAB) { op->kind = J_STOSD; return (int)(p - va); }
     if (opcode == 0xF4) { op->kind = J_HLT; return (int)(p - va); }
 
     if (opcode >= 0x40 && opcode <= 0x47) { op->kind = J_INC; op->dst = opcode - 0x40; return (int)(p - va); }
@@ -401,65 +429,197 @@ static int jit_decode(x86_context* c, uint32_t va, jit_op* op) {
         return (int)(p + n - va);
     }
 
+    // ---- x87 FPU (D8-DF) ----
+    if (opcode >= 0xD8 && opcode <= 0xDF) {
+        uint8_t m = (uint8_t)jit_rd8(c, p);
+        int n = jit_parse_modrm(c, p, op);
+        if (!n) return 0;
+        int regop = (m >> 3) & 7;
+        bool ok = false;
+        if (op->is_mem) {
+            switch (opcode) {
+                case 0xD8: ok = true; break;
+                case 0xD9: ok = (regop == 0 || regop == 2 || regop == 3 ||
+                                 regop == 5 || regop == 7); break;
+                case 0xDB: ok = (regop == 0 || regop == 2 || regop == 3); break;
+                case 0xDD: ok = (regop == 0 || regop == 2 || regop == 3 ||
+                                 regop == 7); break;
+                case 0xDE: ok = (regop == 0 || regop == 3 ||
+                                 regop == 4 || regop == 6); break;
+                default: break;
+            }
+        } else {
+            switch (opcode) {
+                case 0xD8: ok = true; break;
+                case 0xD9:
+                    ok = (regop == 0 || regop == 1 || regop == 2 ||
+                          (regop == 4 && (op->rm == 0 || op->rm == 1 || op->rm == 2)));
+                    break;
+                case 0xDB: ok = (regop == 5 || regop == 6); break;
+                case 0xDD: ok = (regop == 3); break;
+                case 0xDE: ok = (regop != 2); break;
+                case 0xDF: ok = (regop == 4 || regop == 5 || regop == 6); break;
+                default: break;
+            }
+        }
+        if (!ok) return 0;
+        op->kind = J_FPU;
+        op->opc = (uint8_t)(opcode == 0xD8 ? 0 : opcode == 0xD9 ? 1 :
+                            opcode == 0xDB ? 2 : opcode == 0xDD ? 3 :
+                            opcode == 0xDE ? 4 : 5);
+        op->sub = (uint8_t)regop;
+        return (int)(p + n - va);
+    }
+
     // ---- two-byte (0F) opcodes ----
     if (opcode == 0x0F) {
         uint8_t op2 = (uint8_t)jit_rd8(c, p);
         p++;
 
-        if (op2 >= 0x80 && op2 <= 0x8F) {
-            op->kind = J_JCC;
-            op->sub = op2 - 0x80;
-            op->target = p + 4 + jit_rd32(c, p);
-            return (int)(p + 4 - va);
-        }
-
-        if (op2 == 0xB6 || op2 == 0xB7 || op2 == 0xBE || op2 == 0xBF) {
+        // ---- SSE / SSE2 scalar and packed float ----
+        if (op2 == 0x10 || op2 == 0x11 || op2 == 0x28 || op2 == 0x29) {
             uint8_t m = (uint8_t)jit_rd8(c, p);
             int n = jit_parse_modrm(c, p, op);
             if (!n) return 0;
+            op->kind = J_SSE_MOV;
             op->dst = (uint8_t)((m >> 3) & 7);
-            if (op2 == 0xB6) op->kind = J_MOVZX8;
-            else if (op2 == 0xB7) op->kind = J_MOVZX16;
-            else if (op2 == 0xBE) op->kind = J_MOVSX8;
-            else op->kind = J_MOVSX16;
+            if (op2 == 0x10) {
+                op->sub = (uint8_t)((rep == 1) ? JIT_SSE_MOVSS_LOAD
+                                : (rep == 2) ? JIT_SSE_MOVSD_LOAD
+                                             : JIT_SSE_MOV16_LOAD);
+            } else if (op2 == 0x11) {
+                op->sub = (uint8_t)((rep == 1) ? JIT_SSE_MOVSS_STORE
+                                : (rep == 2) ? JIT_SSE_MOVSD_STORE
+                                             : JIT_SSE_MOV16_STORE);
+            } else {
+                op->sub = (uint8_t)((op2 == 0x28) ? JIT_SSE_MOV16_LOAD
+                                                  : JIT_SSE_MOV16_STORE);
+            }
             return (int)(p + n - va);
         }
-
-        if (op2 >= 0x40 && op2 <= 0x4F) { // CMOVcc r32, r/m32
+        if (op2 >= 0x54 && op2 <= 0x57) { // ANDPS/ANDNPS/ORPS/XORPS (+pd)
             uint8_t m = (uint8_t)jit_rd8(c, p);
             int n = jit_parse_modrm(c, p, op);
             if (!n) return 0;
-            op->kind = J_CMOVCC;
-            op->sub = op2 - 0x40;
+            op->kind = J_SSE_BITWISE;
+            op->sub = op2;
             op->dst = (uint8_t)((m >> 3) & 7);
             return (int)(p + n - va);
         }
-
-        if (op2 >= 0x90 && op2 <= 0x9F) { // SETcc r/m8
-            int n = jit_parse_modrm(c, p, op);
-            if (!n) return 0;
-            op->kind = J_SETCC;
-            op->sub = op2 - 0x90;
-            if (!op->is_mem) op->dst = op->rm;
-            return (int)(p + n - va);
-        }
-
-        if (op2 == 0xAF) { // IMUL r32, r/m32
+        if (op2 == 0x51 || op2 == 0x58 || op2 == 0x59 || op2 == 0x5C ||
+            op2 == 0x5D || op2 == 0x5E || op2 == 0x5F) {
             uint8_t m = (uint8_t)jit_rd8(c, p);
             int n = jit_parse_modrm(c, p, op);
             if (!n) return 0;
-            op->kind = J_IMUL_RM;
+            op->kind = J_SSE_ARITH;
+            op->dst = (uint8_t)((m >> 3) & 7);
+            op->sub = (uint8_t)((op2 == 0x58) ? JIT_SSE_ADD
+                                     : (op2 == 0x59) ? JIT_SSE_MUL
+                                     : (op2 == 0x5C) ? JIT_SSE_SUB
+                                     : (op2 == 0x5E) ? JIT_SSE_DIV
+                                     : (op2 == 0x51) ? JIT_SSE_SQRT
+                                     : (op2 == 0x5D) ? JIT_SSE_MIN
+                                                     : JIT_SSE_MAX);
+            op->opc = (uint8_t)((rep == 2) ? JIT_SSE_F64_SCALAR
+                                    : p66 ? JIT_SSE_F64_PACKED
+                                    : (rep == 1) ? JIT_SSE_F32_SCALAR
+                                                 : JIT_SSE_F32_PACKED);
+            return (int)(p + n - va);
+        }
+        if (op2 == 0x5A && !p66 && (rep == 1 || rep == 2)) {
+            uint8_t m = (uint8_t)jit_rd8(c, p);
+            int n = jit_parse_modrm(c, p, op);
+            if (!n) return 0;
+            op->kind = J_SSE_CVT;
+            op->sub = (uint8_t)((rep == 1) ? JIT_CVT_SS2SD : JIT_CVT_SD2SS);
             op->dst = (uint8_t)((m >> 3) & 7);
             return (int)(p + n - va);
         }
-
-        if (op2 >= 0xC8 && op2 <= 0xCF) { // BSWAP r32
-            op->kind = J_BSWAP;
-            op->dst = op2 - 0xC8;
-            return (int)(p - va);
+        if (op2 == 0x2A && !p66 && (rep == 1 || rep == 2)) {
+            uint8_t m = (uint8_t)jit_rd8(c, p);
+            int n = jit_parse_modrm(c, p, op);
+            if (!n) return 0;
+            op->kind = J_SSE_CVT;
+            op->sub = (uint8_t)((rep == 1) ? JIT_CVT_SI2SS : JIT_CVT_SI2SD);
+            op->dst = (uint8_t)((m >> 3) & 7);
+            return (int)(p + n - va);
+        }
+        if ((op2 == 0x2C || op2 == 0x2D) && !p66 && (rep == 1 || rep == 2)) {
+            uint8_t m = (uint8_t)jit_rd8(c, p);
+            int n = jit_parse_modrm(c, p, op);
+            if (!n) return 0;
+            op->kind = J_SSE_CVT;
+            op->sub = (uint8_t)((rep == 1) ? JIT_CVT_TSS2SI : JIT_CVT_TSD2SI);
+            op->dst = (uint8_t)((m >> 3) & 7);
+            return (int)(p + n - va);
+        }
+        if (op2 == 0x2E || op2 == 0x2F) {
+            uint8_t m = (uint8_t)jit_rd8(c, p);
+            int n = jit_parse_modrm(c, p, op);
+            if (!n) return 0;
+            op->kind = J_SSE_COMIS;
+            op->dst = (uint8_t)((m >> 3) & 7);
+            op->opc = (uint8_t)((p66 || rep == 2) ? 1 : 0);
+            return (int)(p + n - va);
         }
 
-        // SSE / MMX / CPUID / RDTSC / fences / long NOP etc. stay with the
+        // Existing integer two-byte forms remain unprefixed.
+        if (!p66 && !rep) {
+            if (op2 >= 0x80 && op2 <= 0x8F) {
+                op->kind = J_JCC;
+                op->sub = op2 - 0x80;
+                op->target = p + 4 + jit_rd32(c, p);
+                return (int)(p + 4 - va);
+            }
+
+            if (op2 == 0xB6 || op2 == 0xB7 || op2 == 0xBE || op2 == 0xBF) {
+                uint8_t m = (uint8_t)jit_rd8(c, p);
+                int n = jit_parse_modrm(c, p, op);
+                if (!n) return 0;
+                op->dst = (uint8_t)((m >> 3) & 7);
+                if (op2 == 0xB6) op->kind = J_MOVZX8;
+                else if (op2 == 0xB7) op->kind = J_MOVZX16;
+                else if (op2 == 0xBE) op->kind = J_MOVSX8;
+                else op->kind = J_MOVSX16;
+                return (int)(p + n - va);
+            }
+
+            if (op2 >= 0x40 && op2 <= 0x4F) { // CMOVcc r32, r/m32
+                uint8_t m = (uint8_t)jit_rd8(c, p);
+                int n = jit_parse_modrm(c, p, op);
+                if (!n) return 0;
+                op->kind = J_CMOVCC;
+                op->sub = op2 - 0x40;
+                op->dst = (uint8_t)((m >> 3) & 7);
+                return (int)(p + n - va);
+            }
+
+            if (op2 >= 0x90 && op2 <= 0x9F) { // SETcc r/m8
+                int n = jit_parse_modrm(c, p, op);
+                if (!n) return 0;
+                op->kind = J_SETCC;
+                op->sub = op2 - 0x90;
+                if (!op->is_mem) op->dst = op->rm;
+                return (int)(p + n - va);
+            }
+
+            if (op2 == 0xAF) { // IMUL r32, r/m32
+                uint8_t m = (uint8_t)jit_rd8(c, p);
+                int n = jit_parse_modrm(c, p, op);
+                if (!n) return 0;
+                op->kind = J_IMUL_RM;
+                op->dst = (uint8_t)((m >> 3) & 7);
+                return (int)(p + n - va);
+            }
+
+            if (op2 >= 0xC8 && op2 <= 0xCF) { // BSWAP r32
+                op->kind = J_BSWAP;
+                op->dst = op2 - 0xC8;
+                return (int)(p - va);
+            }
+        }
+
+        // MMX / CPUID / RDTSC / fences / long NOP etc. stay with the
         // interpreter; end the block here.
         return 0;
     }
@@ -721,6 +881,111 @@ static inline bool jit_exec_grp3_32(x86_context* c, uint32_t* const R[8],
     }
 }
 
+// ---- SSE / x87 execution helpers ---------------------------------------
+static inline void jit_sse_load_mem(x86_context* c, uint32_t ea, uint8_t* out, int n) {
+    memset(out, 0, 16);
+    for (int i = 0; i < n; i += 4) {
+        const uint32_t v = x86_mem_read32(c, ea + (uint32_t)i);
+        memcpy(out + i, &v, 4);
+    }
+}
+
+static inline void jit_sse_store_mem(x86_context* c, uint32_t ea, const uint8_t* in, int n) {
+    for (int i = 0; i < n; i += 4) {
+        uint32_t v;
+        memcpy(&v, in + i, 4);
+        x86_mem_write32(c, ea + (uint32_t)i, v);
+    }
+}
+
+static inline void jit_sse_arith(int op, int mode, uint8_t* d, const uint8_t* s) {
+    if (mode <= JIT_SSE_F32_SCALAR) {
+        float a[4], b[4];
+        memcpy(a, d, 16);
+        memcpy(b, s, 16);
+        const int n = (mode == JIT_SSE_F32_SCALAR) ? 1 : 4;
+        for (int i = 0; i < n; i++) {
+            switch (op) {
+                case JIT_SSE_ADD: a[i] += b[i]; break;
+                case JIT_SSE_MUL: a[i] *= b[i]; break;
+                case JIT_SSE_SUB: a[i] -= b[i]; break;
+                case JIT_SSE_DIV: a[i] /= b[i]; break;
+                case JIT_SSE_SQRT: a[i] = sqrtf(a[i]); break;
+                case JIT_SSE_MIN: a[i] = a[i] < b[i] ? a[i] : b[i]; break;
+                default: a[i] = a[i] > b[i] ? a[i] : b[i]; break;
+            }
+        }
+        memcpy(d, a, (mode == JIT_SSE_F32_SCALAR) ? 4u : 16u);
+    } else {
+        double a[2], b[2];
+        memcpy(a, d, 16);
+        memcpy(b, s, 16);
+        const int n = (mode == JIT_SSE_F64_SCALAR) ? 1 : 2;
+        for (int i = 0; i < n; i++) {
+            switch (op) {
+                case JIT_SSE_ADD: a[i] += b[i]; break;
+                case JIT_SSE_MUL: a[i] *= b[i]; break;
+                case JIT_SSE_SUB: a[i] -= b[i]; break;
+                case JIT_SSE_DIV: a[i] /= b[i]; break;
+                case JIT_SSE_SQRT: a[i] = sqrt(a[i]); break;
+                case JIT_SSE_MIN: a[i] = a[i] < b[i] ? a[i] : b[i]; break;
+                default: a[i] = a[i] > b[i] ? a[i] : b[i]; break;
+            }
+        }
+        memcpy(d, a, (mode == JIT_SSE_F64_SCALAR) ? 8u : 16u);
+    }
+}
+
+static inline void jit_sse_compare_flags(x86_context* c, double a, double b) {
+    c->regs.eflags &= ~(X86_ZF | X86_CF | X86_PF | X86_OF | X86_SF | X86_AF);
+    if (a > b) { }
+    else if (a < b) c->regs.eflags |= X86_CF;
+    else if (a == b) c->regs.eflags |= X86_ZF;
+    else c->regs.eflags |= (X86_ZF | X86_CF | X86_PF);
+}
+
+static inline double jit_fpu_st(x86_context* c, int i) {
+    return c->regs.fpu[(c->regs.fpu_top + i) & 7];
+}
+static inline void jit_fpu_push(x86_context* c, double v) {
+    c->regs.fpu_top = (c->regs.fpu_top - 1 + 8) & 7;
+    c->regs.fpu[c->regs.fpu_top] = v;
+    c->regs.fpu_tags[c->regs.fpu_top] = 0;
+}
+static inline void jit_fpu_pop(x86_context* c) {
+    c->regs.fpu_tags[c->regs.fpu_top] = 3;
+    c->regs.fpu_top = (c->regs.fpu_top + 1) & 7;
+}
+static inline double jit_fpu_round_prec(x86_context* c, double v) {
+    const int prec = (c->regs.fpu_cw >> 8) & 3;
+    if (prec == 0) return (double)(float)v;
+    return v;
+}
+static inline void jit_fpu_set_st(x86_context* c, int i, double v) {
+    const int idx = (c->regs.fpu_top + i) & 7;
+    c->regs.fpu[idx] = jit_fpu_round_prec(c, v);
+    c->regs.fpu_tags[idx] = 0;
+}
+static inline long long jit_fpu_to_int(x86_context* c, double v) {
+    switch ((c->regs.fpu_cw >> 10) & 3) {
+        case 0: return (long long)nearbyint(v);
+        case 1: return (long long)floor(v);
+        case 2: return (long long)ceil(v);
+        default: return (long long)trunc(v);
+    }
+}
+static inline void jit_fpu_compare_sw(x86_context* c, double a, double b) {
+    c->regs.fpu_sw &= ~0x4500;
+    if (a < b) c->regs.fpu_sw |= 0x0100;
+    else if (a == b) c->regs.fpu_sw |= 0x4000;
+}
+static inline void jit_fpu_compare_flags(x86_context* c, double a, double b) {
+    c->regs.eflags &= ~(X86_ZF | X86_PF | X86_CF | X86_OF | X86_SF | X86_AF);
+    if (a != a || b != b) c->regs.eflags |= (X86_ZF | X86_PF | X86_CF);
+    else if (a < b) c->regs.eflags |= X86_CF;
+    else if (a == b) c->regs.eflags |= X86_ZF;
+}
+
 // ---- Cache --------------------------------------------------------------
 static inline uint32_t jit_hash(uint32_t va) {
     return ((va * 2654435761u) >> 22) & (JIT_BUCKETS - 1);
@@ -799,26 +1064,41 @@ int x86_jit_step(x86_context* c) {
     jit_cache* k = jit_get_cache(c);
     if (!k) return 0;
 
-    uint32_t idx = jit_hash(va);
-    jit_block* b = k->buckets[idx];
-    if (!b || b->start != va || b->epoch != c->code_epoch) {
-        b = jit_build(c, k, va);
-        if (!b) return 0;
-        k->buckets[idx] = b;
-    }
-
     uint32_t* R[8] = {
         &c->regs.eax, &c->regs.ecx, &c->regs.edx, &c->regs.ebx,
         &c->regs.esp, &c->regs.ebp, &c->regs.esi, &c->regs.edi
     };
 
-    // The limit can only be crossed inside x86_step (one instruction at a
-    // time), so a block that would overshoot hands control back for an exact
-    // count instead of checking the counter on every op.
-    if (b->nops >= c->insn_limit || c->insn_count + b->nops >= c->insn_limit) return 0;
-    c->insn_count += b->nops;
+    uint32_t chain = 0;
+    jit_block* cur = nullptr;
+    for (;;) {
+        jit_block* b;
+        if (cur) {
+            b = cur;
+            cur = nullptr;
+        } else {
+            uint32_t idx = jit_hash(va);
+            b = k->buckets[idx];
+            if (!b || b->start != va || b->epoch != c->code_epoch) {
+                if (chain != 0) return 1;
+                b = jit_build(c, k, va);
+                if (!b) return 0;
+                k->buckets[idx] = b;
+            }
+        }
 
-    for (uint32_t i = 0; i < b->nops; i++) {
+        // The limit can only be crossed inside x86_step (one instruction at a
+        // time), so a block that would overshoot hands control back for an
+        // exact count instead of checking the counter on every op.
+        if (b->nops >= c->insn_limit || c->insn_count + b->nops >= c->insn_limit) {
+            if (chain == 0) return 0;
+            return 1;
+        }
+        c->insn_count += b->nops;
+
+        uint32_t next_va = 0;
+        bool leave = false;
+        for (uint32_t i = 0; i < b->nops; i++) {
         const jit_op& op = b->ops[i];
         k->insns++;
 
@@ -1119,12 +1399,396 @@ int x86_jit_step(x86_context* c) {
             if (!jit_exec_grp3_32(c, R, op, ea)) return -1;
             break;
 
+        case J_SSE_MOV: {
+            const int nbytes =
+                (op.sub == JIT_SSE_MOVSS_LOAD || op.sub == JIT_SSE_MOVSS_STORE) ? 4 :
+                (op.sub == JIT_SSE_MOVSD_LOAD || op.sub == JIT_SSE_MOVSD_STORE) ? 8 : 16;
+            const bool load = (op.sub == JIT_SSE_MOV16_LOAD ||
+                               op.sub == JIT_SSE_MOVSS_LOAD ||
+                               op.sub == JIT_SSE_MOVSD_LOAD);
+            uint8_t buf[16];
+            if (load) {
+                if (!op.is_mem) {
+                    memcpy(buf, c->regs.xmm[op.rm], 16);
+                } else {
+                    jit_sse_load_mem(c, ea, buf, nbytes);
+                }
+                if (nbytes == 16) {
+                    memcpy(c->regs.xmm[op.dst], buf, 16);
+                } else if (op.is_mem) {
+                    memset(c->regs.xmm[op.dst], 0, 16);
+                    memcpy(c->regs.xmm[op.dst], buf, (size_t)nbytes);
+                } else {
+                    memcpy(c->regs.xmm[op.dst], buf, (size_t)nbytes);
+                }
+            } else {
+                memcpy(buf, c->regs.xmm[op.dst], (size_t)nbytes);
+                if (!op.is_mem) memcpy(c->regs.xmm[op.rm], buf, (size_t)nbytes);
+                else jit_sse_store_mem(c, ea, buf, nbytes);
+            }
+            break;
+        }
+        case J_SSE_BITWISE: {
+            uint8_t src[16];
+            if (!op.is_mem) memcpy(src, c->regs.xmm[op.rm], 16);
+            else jit_sse_load_mem(c, ea, src, 16);
+            uint8_t* d = c->regs.xmm[op.dst];
+            for (int i = 0; i < 16; i++) {
+                switch (op.sub) {
+                    case 0x54: d[i] &= src[i]; break;
+                    case 0x55: d[i] = (uint8_t)(~d[i] & src[i]); break;
+                    case 0x56: d[i] |= src[i]; break;
+                    default:   d[i] ^= src[i]; break;
+                }
+            }
+            break;
+        }
+        case J_SSE_ARITH: {
+            uint8_t src[16];
+            int nbytes = 16;
+            if (op.opc == JIT_SSE_F32_SCALAR) nbytes = 4;
+            else if (op.opc == JIT_SSE_F64_SCALAR) nbytes = 8;
+            if (!op.is_mem) memcpy(src, c->regs.xmm[op.rm], 16);
+            else jit_sse_load_mem(c, ea, src, nbytes);
+            jit_sse_arith(op.sub, op.opc, c->regs.xmm[op.dst], src);
+            break;
+        }
+        case J_SSE_COMIS: {
+            double a, b;
+            if (op.opc) {
+                memcpy(&a, c->regs.xmm[op.dst], 8);
+                if (!op.is_mem) {
+                    memcpy(&b, c->regs.xmm[op.rm], 8);
+                } else {
+                    const uint64_t raw = (uint64_t)x86_mem_read32(c, ea) |
+                                         ((uint64_t)x86_mem_read32(c, ea + 4) << 32);
+                    memcpy(&b, &raw, 8);
+                }
+            } else {
+                float fa, fb;
+                memcpy(&fa, c->regs.xmm[op.dst], 4);
+                if (!op.is_mem) {
+                    memcpy(&fb, c->regs.xmm[op.rm], 4);
+                } else {
+                    const uint32_t raw = x86_mem_read32(c, ea);
+                    memcpy(&fb, &raw, 4);
+                }
+                a = fa;
+                b = fb;
+            }
+            jit_sse_compare_flags(c, a, b);
+            break;
+        }
+        case J_SSE_CVT: {
+            switch (op.sub) {
+                case JIT_CVT_SI2SS:
+                case JIT_CVT_SI2SD: {
+                    const int32_t iv = op.is_mem ? (int32_t)x86_mem_read32(c, ea)
+                                                 : (int32_t)*R[op.rm];
+                    if (op.sub == JIT_CVT_SI2SS) {
+                        const float f = (float)iv;
+                        memset(c->regs.xmm[op.dst], 0, 16);
+                        memcpy(c->regs.xmm[op.dst], &f, 4);
+                    } else {
+                        const double d = (double)iv;
+                        memset(c->regs.xmm[op.dst], 0, 16);
+                        memcpy(c->regs.xmm[op.dst], &d, 8);
+                    }
+                    break;
+                }
+                case JIT_CVT_TSS2SI:
+                case JIT_CVT_TSD2SI: {
+                    int32_t out;
+                    if (op.sub == JIT_CVT_TSS2SI) {
+                        float f;
+                        if (!op.is_mem) memcpy(&f, c->regs.xmm[op.rm], 4);
+                        else {
+                            const uint32_t raw = x86_mem_read32(c, ea);
+                            memcpy(&f, &raw, 4);
+                        }
+                        out = (int32_t)f;
+                    } else {
+                        double d;
+                        if (!op.is_mem) memcpy(&d, c->regs.xmm[op.rm], 8);
+                        else {
+                            const uint64_t raw = (uint64_t)x86_mem_read32(c, ea) |
+                                                 ((uint64_t)x86_mem_read32(c, ea + 4) << 32);
+                            memcpy(&d, &raw, 8);
+                        }
+                        out = (int32_t)d;
+                    }
+                    *R[op.dst] = (uint32_t)out;
+                    break;
+                }
+                case JIT_CVT_SS2SD: {
+                    float f;
+                    if (!op.is_mem) memcpy(&f, c->regs.xmm[op.rm], 4);
+                    else {
+                        const uint32_t raw = x86_mem_read32(c, ea);
+                        memcpy(&f, &raw, 4);
+                    }
+                    const double d = (double)f;
+                    memset(c->regs.xmm[op.dst], 0, 16);
+                    memcpy(c->regs.xmm[op.dst], &d, 8);
+                    break;
+                }
+                default: { // JIT_CVT_SD2SS
+                    double d;
+                    if (!op.is_mem) memcpy(&d, c->regs.xmm[op.rm], 8);
+                    else {
+                        const uint64_t raw = (uint64_t)x86_mem_read32(c, ea) |
+                                             ((uint64_t)x86_mem_read32(c, ea + 4) << 32);
+                        memcpy(&d, &raw, 8);
+                    }
+                    const float f = (float)d;
+                    memset(c->regs.xmm[op.dst], 0, 16);
+                    memcpy(c->regs.xmm[op.dst], &f, 4);
+                    break;
+                }
+            }
+            break;
+        }
+        case J_FPU: {
+            const int fop = op.opc;
+            const int regop = op.sub;
+            const int rm = op.rm;
+            if (!op.is_mem) {
+                switch (fop) {
+                    case 0: { // D8: register arithmetic
+                        const double st0 = jit_fpu_st(c, 0);
+                        const double val = jit_fpu_st(c, rm);
+                        switch (regop) {
+                            case 0: jit_fpu_set_st(c, 0, st0 + val); break;
+                            case 1: jit_fpu_set_st(c, 0, st0 * val); break;
+                            case 2: jit_fpu_compare_sw(c, st0, val); break;
+                            case 3: jit_fpu_compare_sw(c, st0, val); jit_fpu_pop(c); break;
+                            case 4: jit_fpu_set_st(c, 0, st0 - val); break;
+                            case 5: jit_fpu_set_st(c, 0, val - st0); break;
+                            case 6: jit_fpu_set_st(c, 0, st0 / val); break;
+                            default: jit_fpu_set_st(c, 0, val / st0); break;
+                        }
+                        break;
+                    }
+                    case 1: { // D9: register forms
+                        switch (regop) {
+                            case 0: jit_fpu_push(c, jit_fpu_st(c, rm)); break;
+                            case 1: {
+                                const double t = jit_fpu_st(c, 0);
+                                jit_fpu_set_st(c, 0, jit_fpu_st(c, rm));
+                                jit_fpu_set_st(c, rm, t);
+                                break;
+                            }
+                            case 2: break; // FNOP
+                            default: { // FCHS/FABS/FTST
+                                switch (rm) {
+                                    case 0: jit_fpu_set_st(c, 0, -jit_fpu_st(c, 0)); break;
+                                    case 1: {
+                                        const double v = jit_fpu_st(c, 0);
+                                        jit_fpu_set_st(c, 0, (v < 0) ? -v : v);
+                                        break;
+                                    }
+                                    default: jit_fpu_compare_sw(c, jit_fpu_st(c, 0), 0.0); break;
+                                }
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                    case 2: // DB: FUCOMI/FCOMI
+                        if (regop == 5 || regop == 6)
+                            jit_fpu_compare_flags(c, jit_fpu_st(c, 0), jit_fpu_st(c, rm));
+                        break;
+                    case 3: // DD: FSTP ST(i)
+                        if (regop == 3) {
+                            jit_fpu_set_st(c, rm, jit_fpu_st(c, 0));
+                            jit_fpu_pop(c);
+                        }
+                        break;
+                    case 4: { // DE: pop forms
+                        switch (regop) {
+                            case 0:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, rm) + jit_fpu_st(c, 0));
+                                jit_fpu_pop(c);
+                                break;
+                            case 1:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, rm) * jit_fpu_st(c, 0));
+                                jit_fpu_pop(c);
+                                break;
+                            case 3: {
+                                const double a = jit_fpu_st(c, 0), b = jit_fpu_st(c, 1);
+                                jit_fpu_compare_sw(c, a, b);
+                                jit_fpu_pop(c);
+                                jit_fpu_pop(c);
+                                break;
+                            }
+                            case 4:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, rm) - jit_fpu_st(c, 0));
+                                jit_fpu_pop(c);
+                                break;
+                            case 5:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, 0) - jit_fpu_st(c, rm));
+                                jit_fpu_pop(c);
+                                break;
+                            case 6:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, rm) / jit_fpu_st(c, 0));
+                                jit_fpu_pop(c);
+                                break;
+                            case 7:
+                                jit_fpu_set_st(c, rm, jit_fpu_st(c, 0) / jit_fpu_st(c, rm));
+                                jit_fpu_pop(c);
+                                break;
+                            default: break;
+                        }
+                        break;
+                    }
+                    default: // DF: FNSTSW AX / FUCOMIP / FCOMIP
+                        switch (regop) {
+                            case 4:
+                                c->regs.eax = (c->regs.eax & 0xFFFF0000u) | c->regs.fpu_sw;
+                                break;
+                            case 5:
+                            case 6:
+                                jit_fpu_compare_flags(c, jit_fpu_st(c, 0), jit_fpu_st(c, rm));
+                                jit_fpu_pop(c);
+                                break;
+                            default: break;
+                        }
+                        break;
+                }
+            } else {
+                switch (fop) {
+                    case 0: { // D8: m32 float arithmetic
+                        const uint32_t raw = x86_mem_read32(c, ea);
+                        float f;
+                        memcpy(&f, &raw, 4);
+                        const double val = (double)f;
+                        const double st0 = jit_fpu_st(c, 0);
+                        switch (regop) {
+                            case 0: jit_fpu_set_st(c, 0, st0 + val); break;
+                            case 1: jit_fpu_set_st(c, 0, st0 * val); break;
+                            case 2: jit_fpu_compare_sw(c, st0, val); break;
+                            case 3: jit_fpu_compare_sw(c, st0, val); jit_fpu_pop(c); break;
+                            case 4: jit_fpu_set_st(c, 0, st0 - val); break;
+                            case 5: jit_fpu_set_st(c, 0, val - st0); break;
+                            case 6: jit_fpu_set_st(c, 0, st0 / val); break;
+                            default: jit_fpu_set_st(c, 0, val / st0); break;
+                        }
+                        break;
+                    }
+                    case 1: { // D9 memory
+                        switch (regop) {
+                            case 0: {
+                                const uint32_t raw = x86_mem_read32(c, ea);
+                                float f;
+                                memcpy(&f, &raw, 4);
+                                jit_fpu_push(c, (double)f);
+                                break;
+                            }
+                            case 2:
+                            case 3: {
+                                const float f = (float)jit_fpu_st(c, 0);
+                                uint32_t raw;
+                                memcpy(&raw, &f, 4);
+                                x86_mem_write32(c, ea, raw);
+                                if (regop == 3) jit_fpu_pop(c);
+                                break;
+                            }
+                            case 5:
+                                c->regs.fpu_cw = x86_mem_read16(c, ea);
+                                break;
+                            default:
+                                x86_mem_write16(c, ea, c->regs.fpu_cw);
+                                break;
+                        }
+                        break;
+                    }
+                    case 2: { // DB memory: int32 load/store
+                        switch (regop) {
+                            case 0: {
+                                const int32_t v = (int32_t)x86_mem_read32(c, ea);
+                                jit_fpu_push(c, (double)v);
+                                break;
+                            }
+                            case 2:
+                            case 3: {
+                                const int32_t v = (int32_t)jit_fpu_to_int(c, jit_fpu_st(c, 0));
+                                x86_mem_write32(c, ea, (uint32_t)v);
+                                if (regop == 3) jit_fpu_pop(c);
+                                break;
+                            }
+                            default: break;
+                        }
+                        break;
+                    }
+                    case 3: { // DD memory: double load/store / FNSTSW
+                        switch (regop) {
+                            case 0: {
+                                const uint64_t raw = (uint64_t)x86_mem_read32(c, ea) |
+                                                     ((uint64_t)x86_mem_read32(c, ea + 4) << 32);
+                                double d;
+                                memcpy(&d, &raw, 8);
+                                jit_fpu_push(c, d);
+                                break;
+                            }
+                            case 2:
+                            case 3: {
+                                const double d = jit_fpu_st(c, 0);
+                                uint64_t raw;
+                                memcpy(&raw, &d, 8);
+                                x86_mem_write32(c, ea, (uint32_t)(raw & 0xFFFFFFFFu));
+                                x86_mem_write32(c, ea + 4, (uint32_t)(raw >> 32));
+                                if (regop == 3) jit_fpu_pop(c);
+                                break;
+                            }
+                            default:
+                                x86_mem_write16(c, ea, c->regs.fpu_sw);
+                                break;
+                        }
+                        break;
+                    }
+                    default: { // DE memory: int32 arithmetic
+                        switch (regop) {
+                            case 0: {
+                                const int32_t v = (int32_t)x86_mem_read32(c, ea);
+                                jit_fpu_set_st(c, 0, jit_fpu_st(c, 0) + v);
+                                break;
+                            }
+                            case 3: {
+                                const int32_t v = (int32_t)x86_mem_read32(c, ea);
+                                const double dval = (double)v;
+                                const double st0 = jit_fpu_st(c, 0);
+                                jit_fpu_compare_sw(c, st0, dval);
+                                jit_fpu_pop(c);
+                                break;
+                            }
+                            case 4: {
+                                const int32_t v = (int32_t)x86_mem_read32(c, ea);
+                                jit_fpu_set_st(c, 0, jit_fpu_st(c, 0) - v);
+                                break;
+                            }
+                            default: {
+                                const int32_t v = (int32_t)x86_mem_read32(c, ea);
+                                jit_fpu_set_st(c, 0, jit_fpu_st(c, 0) / v);
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+
         case J_JMP:
             c->regs.eip = op.target;
-            return 1;
+            next_va = op.target;
+            leave = true;
+            break;
         case J_JCC:
             c->regs.eip = x86_condition(c->regs.eflags, op.sub) ? op.target : b->end;
-            return 1;
+            next_va = c->regs.eip;
+            leave = true;
+            break;
         case J_JMP_R:
             c->regs.eip = op.is_mem ? x86_mem_read32(c, ea) : *R[op.rm];
             return 1;
@@ -1150,6 +1814,7 @@ int x86_jit_step(x86_context* c) {
             return 1;
 
         case J_HLT:
+            c->regs.eip = b->end;
             x86_halt(c, b->end - 1);
             return 1;
 
@@ -1161,10 +1826,25 @@ int x86_jit_step(x86_context* c) {
             c->execution = X86_EXEC_JIT_FAILURE;
             return -1;
         }
+        if (leave) break;
+        }
+        if (!leave) {
+            c->regs.eip = b->end;
+            return 1;
+        }
+        // Direct JMP/JCC block-to-block chaining: reuse an already cached
+        // block at the target while budgets and code invalidation allow it.
+        if (!c->running || c->execution != X86_EXEC_OK || x86_stop_requested(c)) return 1;
+        if (++chain >= JIT_MAX_CHAIN) return 1;
+        if (c->code_epoch != b->epoch) return 1;
+        va = next_va;
+        {
+            const uint32_t nidx = jit_hash(va);
+            jit_block* nb = k->buckets[nidx];
+            if (!nb || nb->start != va || nb->epoch != c->code_epoch) return 1;
+            cur = nb;
+        }
     }
-
-    c->regs.eip = b->end;
-    return 1;
 }
 
 void x86_jit_flush(x86_context* c) {

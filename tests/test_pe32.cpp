@@ -383,6 +383,145 @@ int find_trap(const char* mod, const char* sym, u32* out_va) {
   return 0;
 }
 
+// ---- x86_jit SSE/SSE2 + x87 parity fixtures -------------------------------
+// SSE kernel: packed/scalar single+double arithmetic, moves, xorps,
+// conversions, and comiss/ucomiss/comisd/ucomisd, storing intermediates back
+// to the data page.
+static const uint8_t sse_parity_prog[] = {
+    0x0F, 0x10, 0x05, 0x00, 0x00, 0x05, 0x00, 0x0F, 0x10, 0x0D, 0x10, 0x00,
+    0x05, 0x00, 0xF3, 0x0F, 0x10, 0x15, 0x20, 0x00, 0x05, 0x00, 0xF3, 0x0F,
+    0x58, 0xC2, 0xF3, 0x0F, 0x5C, 0xC2, 0xF3, 0x0F, 0x59, 0xC2, 0xF3, 0x0F,
+    0x5E, 0xC2, 0x0F, 0x58, 0xC1, 0x0F, 0x5C, 0xC1, 0x0F, 0x59, 0xC1, 0x0F,
+    0x5E, 0xC1, 0x0F, 0x28, 0xD8, 0x0F, 0x57, 0xDB, 0x0F, 0x28, 0xD8, 0x0F,
+    0x11, 0x05, 0x70, 0x00, 0x05, 0x00, 0x0F, 0x10, 0x2D, 0x30, 0x00, 0x05,
+    0x00, 0xF2, 0x0F, 0x10, 0x35, 0x50, 0x00, 0x05, 0x00, 0xF2, 0x0F, 0x58,
+    0xEE, 0xF2, 0x0F, 0x5C, 0xEE, 0xF2, 0x0F, 0x59, 0xEE, 0xF2, 0x0F, 0x5E,
+    0xEE, 0x0F, 0x10, 0x3D, 0x40, 0x00, 0x05, 0x00, 0x66, 0x0F, 0x58, 0xEF,
+    0x66, 0x0F, 0x5C, 0xEF, 0x66, 0x0F, 0x59, 0xEF, 0x66, 0x0F, 0x5E, 0xEF,
+    0x0F, 0x11, 0x2D, 0x80, 0x00, 0x05, 0x00, 0xB8, 0x07, 0x00, 0x00, 0x00,
+    0xF3, 0x0F, 0x2A, 0xC8, 0xF2, 0x0F, 0x2A, 0xE0, 0xBB, 0xF7, 0xFF, 0xFF,
+    0xFF, 0xF2, 0x0F, 0x2A, 0xD3, 0xF3, 0x0F, 0x2C, 0xC9, 0xF2, 0x0F, 0x2C,
+    0xD4, 0xF3, 0x0F, 0x5A, 0xD9, 0xF2, 0x0F, 0x5A, 0xE4, 0xF3, 0x0F, 0x10,
+    0x15, 0x20, 0x00, 0x05, 0x00, 0x0F, 0x2E, 0xCA, 0x0F, 0x2F, 0xD1, 0x66,
+    0x0F, 0x2E, 0xDE, 0x66, 0x0F, 0x2F, 0xF3, 0x0F, 0x11, 0x0D, 0x90, 0x00,
+    0x05, 0x00, 0x0F, 0x11, 0x25, 0xA0, 0x00, 0x05, 0x00, 0x0F, 0x11, 0x1D,
+    0xB0, 0x00, 0x05, 0x00, 0xF3, 0x0F, 0x11, 0x15, 0xC0, 0x00, 0x05, 0x00,
+    0xF2, 0x0F, 0x11, 0x35, 0xC8, 0x00, 0x05, 0x00, 0xF4,
+};
+
+// x87 kernel: fld/fstp, D8 register arithmetic, DE pop forms, and FCOMIP
+// (unequal then equal), leaving EFLAGS from the last compare.
+static const uint8_t x87_parity_prog[] = {
+    0xD9, 0x05, 0x00, 0x00, 0x05, 0x00, 0xD9, 0x05, 0x04, 0x00, 0x05, 0x00,
+    0xD8, 0xC1, 0xD8, 0xC9, 0xD8, 0xE1, 0xD8, 0xF1, 0xD9, 0x1D, 0x30, 0x00,
+    0x05, 0x00, 0xDD, 0x05, 0x08, 0x00, 0x05, 0x00, 0xDD, 0x05, 0x10, 0x00,
+    0x05, 0x00, 0xDE, 0xC1, 0xDE, 0xC9, 0xDD, 0x05, 0x18, 0x00, 0x05, 0x00,
+    0xDE, 0xE1, 0xDD, 0x05, 0x18, 0x00, 0x05, 0x00, 0xDE, 0xF1, 0xDD, 0x1D,
+    0x38, 0x00, 0x05, 0x00, 0xD9, 0x05, 0x00, 0x00, 0x05, 0x00, 0xD9, 0x05,
+    0x20, 0x00, 0x05, 0x00, 0xDF, 0xF1, 0xD9, 0x05, 0x00, 0x00, 0x05, 0x00,
+    0xDF, 0xF1, 0xD9, 0x1D, 0x40, 0x00, 0x05, 0x00, 0xF4,
+};
+
+// Chaining kernel: a 1000-iteration self-loop whose JNZ targets the block
+// start, plus a trailing store/HLT block.
+static const uint8_t chain_parity_prog[] = {
+    0xB9, 0xE8, 0x03, 0x00, 0x00, 0x0F, 0x10, 0x05, 0x00, 0x00, 0x05, 0x00,
+    0x0F, 0x10, 0x0D, 0x10, 0x00, 0x05, 0x00, 0x0F, 0x58, 0xC1, 0x0F, 0x5C,
+    0xC1, 0x49, 0x75, 0xF7, 0x0F, 0x11, 0x05, 0x70, 0x00, 0x05, 0x00, 0xF4,
+};
+
+static void fill_sse_parity_data(uint8_t* p) {
+    memset(p, 0, 0x1000);
+    auto wf = [&](size_t off, float v) { memcpy(p + off, &v, 4); };
+    auto wd = [&](size_t off, double v) { memcpy(p + off, &v, 8); };
+    wf(0x00, 1.5f); wf(0x04, -2.5f); wf(0x08, 3.25f); wf(0x0C, 0.5f);
+    wf(0x10, 0.5f); wf(0x14, 2.0f); wf(0x18, 0.5f); wf(0x1C, -1.0f);
+    wf(0x20, 0.75f);
+    wd(0x30, 2.5); wd(0x38, -1.5);
+    wd(0x40, 0.5); wd(0x48, 1.5);
+    wd(0x50, 2.5); wd(0x58, 0.5);
+    int32_t seven = 7, neg9 = -9;
+    memcpy(p + 0x60, &seven, 4);
+    memcpy(p + 0x64, &neg9, 4);
+}
+
+static void fill_x87_parity_data(uint8_t* p) {
+    memset(p, 0, 0x1000);
+    auto wf = [&](size_t off, float v) { memcpy(p + off, &v, 4); };
+    auto wd = [&](size_t off, double v) { memcpy(p + off, &v, 8); };
+    wf(0x00, 3.5f); wf(0x04, 0.5f);
+    wd(0x08, 2.5); wd(0x10, 0.5); wd(0x18, 2.0);
+    wf(0x20, 1.25f);
+}
+
+static void seed_parity_state(x86_context* c, const uint8_t* code, size_t n,
+                              const uint8_t* data, size_t dlen, int jit) {
+    x86_cpu_init(c);
+    x86_mem_commit(c, 0x00010000, 0x10000); // code
+    x86_mem_commit(c, 0x00050000, 0x1000);  // data
+    x86_mem_commit(c, 0x00100000, 0x10000); // stack
+    memcpy(c->mem.base + 0x00010000, code, n);
+    if (dlen) memcpy(c->mem.base + 0x00050000, data, dlen);
+    c->regs.esp = 0x0010F000;
+    c->regs.ebp = c->regs.esp;
+    c->regs.eip = 0x00010000;
+    c->jit_enabled = jit;
+    c->insn_limit = 200000;
+}
+
+static unsigned long long run_interp_parity(x86_context* c) {
+    c->running = 1;
+    c->execution = X86_EXEC_OK;
+    unsigned long long steps = 0;
+    while (c->running && c->execution == X86_EXEC_OK && !x86_stop_requested(c)) {
+        if (x86_step(c) != 0) break;
+        steps++;
+    }
+    return steps;
+}
+
+static unsigned long long run_jit_parity(x86_context* c) {
+    c->running = 1;
+    c->execution = X86_EXEC_OK;
+    unsigned long long exits = 0;
+    while (c->running && c->execution == X86_EXEC_OK && !x86_stop_requested(c)) {
+        const int r = x86_jit_step(c);
+        if (r < 0) break;
+        if (r == 0) {
+            if (x86_step(c) != 0) break;
+        } else {
+            exits++;
+        }
+    }
+    return exits;
+}
+
+static const char* parity_mismatch(const x86_context* a, const x86_context* b) {
+    if (a->regs.eax != b->regs.eax || a->regs.ebx != b->regs.ebx ||
+        a->regs.ecx != b->regs.ecx || a->regs.edx != b->regs.edx ||
+        a->regs.esi != b->regs.esi || a->regs.edi != b->regs.edi ||
+        a->regs.ebp != b->regs.ebp || a->regs.esp != b->regs.esp)
+        return "gpr";
+    if (a->regs.eflags != b->regs.eflags) return "eflags";
+    if (a->regs.eip != b->regs.eip) return "eip";
+    if (memcmp(a->regs.xmm, b->regs.xmm, sizeof(a->regs.xmm)) != 0) return "xmm";
+    if (memcmp(a->regs.fpu, b->regs.fpu, sizeof(a->regs.fpu)) != 0) return "fpu";
+    if (a->regs.fpu_top != b->regs.fpu_top) return "fpu_top";
+    if (a->regs.fpu_cw != b->regs.fpu_cw || a->regs.fpu_sw != b->regs.fpu_sw ||
+        a->regs.fpu_tw != b->regs.fpu_tw)
+        return "fpu_status";
+    if (memcmp(a->regs.fpu_tags, b->regs.fpu_tags, sizeof(a->regs.fpu_tags)) != 0)
+        return "fpu_tags";
+    if (a->regs.mxcsr != b->regs.mxcsr) return "mxcsr";
+    if (a->insn_count != b->insn_count) return "insn_count";
+    return nullptr;
+}
+
+static bool parity_page_equal(const x86_context* a, const x86_context* b,
+                              uint32_t addr, size_t n) {
+    return memcmp(a->mem.base + addr, b->mem.base + addr, n) == 0;
+}
+
 }  // namespace
 
 extern "C" uint32_t x86_dispatch_import(x86_context* ctx, int trap_index,
@@ -990,6 +1129,101 @@ int main(int argc, char** argv) {
     x86_mem_free(&xc);
   }
 
+
+  printf("case: x86_jit SSE/SSE2 scalar+packed parity\n");
+  {
+    x86_context interp{};
+    x86_context jit{};
+    uint8_t* data = (uint8_t*)calloc(1, 0x1000);
+    fill_sse_parity_data(data);
+    seed_parity_state(&interp, sse_parity_prog, sizeof(sse_parity_prog),
+                      data, 0x1000, 0);
+    seed_parity_state(&jit, sse_parity_prog, sizeof(sse_parity_prog),
+                      data, 0x1000, 1);
+    const unsigned long long interp_steps = run_interp_parity(&interp);
+    const unsigned long long jit_exits = run_jit_parity(&jit);
+    const char* diff = parity_mismatch(&interp, &jit);
+    CHECK(diff == nullptr, "JIT SSE/SSE2 state matches x86_step bit-for-bit");
+    if (diff) printf("  info SSE mismatch: %s\n", diff);
+    CHECK(parity_page_equal(&interp, &jit, 0x50000, 0x1000),
+          "JIT SSE/SSE2 memory results match interpreter");
+    CHECK(interp.regs.ecx == 7 && interp.regs.edx == 7,
+          "SSE integer conversions produce expected integers");
+    CHECK(interp.execution == X86_EXEC_OK && jit.execution == X86_EXEC_OK,
+          "SSE kernel halts cleanly under both runners");
+    CHECK(jit_exits > 0 && jit_exits < interp_steps / 2,
+          "SSE kernel executes in blocks with fewer exits than steps");
+    x86_jit_stats st{};
+    x86_jit_get_stats(&jit, &st);
+    CHECK(st.decoded > 0, "SSE kernel built at least one basic block");
+    free(data);
+    x86_mem_free(&interp);
+    x86_mem_free(&jit);
+  }
+
+  printf("case: x86_jit x87 FPU parity\n");
+  {
+    x86_context interp{};
+    x86_context jit{};
+    uint8_t* data = (uint8_t*)calloc(1, 0x1000);
+    fill_x87_parity_data(data);
+    seed_parity_state(&interp, x87_parity_prog, sizeof(x87_parity_prog),
+                      data, 0x1000, 0);
+    seed_parity_state(&jit, x87_parity_prog, sizeof(x87_parity_prog),
+                      data, 0x1000, 1);
+    const unsigned long long interp_steps = run_interp_parity(&interp);
+    const unsigned long long jit_exits = run_jit_parity(&jit);
+    const char* diff = parity_mismatch(&interp, &jit);
+    CHECK(diff == nullptr, "JIT x87 state matches x86_step bit-for-bit");
+    if (diff) printf("  info x87 mismatch: %s\n", diff);
+    CHECK(parity_page_equal(&interp, &jit, 0x50000, 0x1000),
+          "JIT x87 memory results match interpreter");
+    float rf = 0.0f;
+    double rd = 0.0;
+    memcpy(&rf, interp.mem.base + 0x50030, 4);
+    memcpy(&rd, interp.mem.base + 0x50038, 8);
+    CHECK(rf == 3.0f, "x87 D8 arithmetic result stored as 3.0f");
+    CHECK(rd == 4.25, "x87 DE pop-form arithmetic result stored as 4.25");
+    CHECK(interp.regs.fpu_top == 0, "x87 stack returns to empty after fstp");
+    CHECK((interp.regs.eflags & (X86_ZF | X86_CF | X86_PF)) == X86_ZF,
+          "FCOMIP equal comparison sets ZF and clears CF/PF");
+    CHECK(interp.execution == X86_EXEC_OK && jit.execution == X86_EXEC_OK,
+          "x87 kernel halts cleanly under both runners");
+    CHECK(jit_exits > 0 && jit_exits < interp_steps / 2,
+          "x87 kernel executes in blocks with fewer exits than steps");
+    free(data);
+    x86_mem_free(&interp);
+    x86_mem_free(&jit);
+  }
+
+  printf("case: x86_jit direct JMP/JCC block chaining\n");
+  {
+    x86_context interp{};
+    x86_context jit{};
+    uint8_t* data = (uint8_t*)calloc(1, 0x1000);
+    fill_sse_parity_data(data);
+    seed_parity_state(&interp, chain_parity_prog, sizeof(chain_parity_prog),
+                      data, 0x1000, 0);
+    seed_parity_state(&jit, chain_parity_prog, sizeof(chain_parity_prog),
+                      data, 0x1000, 1);
+    const unsigned long long interp_steps = run_interp_parity(&interp);
+    const unsigned long long jit_exits = run_jit_parity(&jit);
+    const char* diff = parity_mismatch(&interp, &jit);
+    CHECK(diff == nullptr, "chained blocks match x86_step bit-for-bit");
+    if (diff) printf("  info chain mismatch: %s\n", diff);
+    CHECK(parity_page_equal(&interp, &jit, 0x50000, 0x1000),
+          "chained block memory result matches interpreter");
+    CHECK(interp.regs.ecx == 0, "loop counter exhausted after 1000 iterations");
+    CHECK(interp.insn_count == jit.insn_count,
+          "chaining preserves exact instruction accounting");
+    CHECK(interp_steps > 4000 && jit_exits > 0 && jit_exits < interp_steps / 16,
+          "direct block chaining collapses 1000 loop exits into a few calls");
+    CHECK(interp.execution == X86_EXEC_OK && jit.execution == X86_EXEC_OK,
+          "chained kernel halts cleanly under both runners");
+    free(data);
+    x86_mem_free(&interp);
+    x86_mem_free(&jit);
+  }
 
   printf("case: legacy PE32 trap path stops on a missing import\n");
   {
