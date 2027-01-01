@@ -180,7 +180,17 @@ class Probe {
 EOF
 mcs -out:"$GEN/probe.exe" "$GEN/probe.cs"
 echo "--- binding probe (MONO_PATH=$OUT) ---"
-MONO_PATH="$OUT" mono "$GEN/probe.exe"
+if [[ -n "${TIRAMISU_MONO612_DIR:-}" && -d "$TIRAMISU_MONO612_DIR" ]]; then
+  # run-gate mounts Mono 6.8 assemblies over /usr/lib/mono while the system
+  # `mono` binary is 6.12. Restore the saved 6.12 assembly dir in a private
+  # mount namespace for the binding probe (same trick as the mcs wrapper).
+  unshare -r -m bash -c '
+    mount --bind "$1" /usr/lib/mono || exit 1
+    MONO_PATH="$2" exec mono "$3"
+  ' _ "$TIRAMISU_MONO612_DIR" "$OUT" "$GEN/probe.exe"
+else
+  MONO_PATH="$OUT" mono "$GEN/probe.exe"
+fi
 
 echo "fna: BUILD OK"
 ls -l "$CORE" "$GFX" "$GAME"

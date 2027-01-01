@@ -40,7 +40,9 @@ not a guess. Rows are removed only when verified fixed on-device or in the gate.
   `bridge_fmod_studio.cpp` and `bridge_fmod.cpp`, so `stb_vorbis_get_info()`
   overflowed 4 bytes (`0x400`/`0x800`) past the stack local via sret into adjacent
   pointers. Gate still defaults off (`fsb_decode = false`) until a hardware run
-  confirms `fsb_decode=1` cleanly on-device. See `src/trt/bridge_fmod_studio.cpp`.
+  confirms `fsb_decode=1` cleanly on-device. Offline layout/decode regression
+  coverage is in `tests/test_fsb5_vorbis.cpp` +
+  `tests/test_stb_vorbis_layout.c`. See `src/trt/bridge_fmod_studio.cpp`.
 - **Factorio — untested on console.** Named target for 60 UPS + audio; not yet run.
   No `proof.json` exists for it.
 - **No per-run `proof.json` for legacy titles.** RACCOIN / Celeste / God of War

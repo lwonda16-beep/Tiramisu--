@@ -76,34 +76,19 @@
 #include <utility>
 #include <vector>
 
-extern "C" {
-// stb_vorbis (vendored src/trt/vendor_stb_vorbis.c). NOTE: the real
-// signature takes a caller buffer + size (4 args); bridge_fmod.cpp's old
-// 3-arg short** declaration was ABI-wrong and is fixed there too.
-typedef struct stb_vorbis stb_vorbis;
-typedef struct {
-  unsigned int sample_rate;
-  int channels;
-  unsigned int setup_memory_required;
-  unsigned int setup_temp_memory_required;
-  unsigned int temp_memory_required;
-  int max_frame_size;
-} stb_vorbis_info;
-stb_vorbis* stb_vorbis_open_memory(const unsigned char* data, int len,
-                                   int* error_ret, const void* alloc);
-void stb_vorbis_close(stb_vorbis* f);
-stb_vorbis_info stb_vorbis_get_info(stb_vorbis* f);
-int stb_vorbis_get_frame_short_interleaved(stb_vorbis* f, int num_c,
-                                           short* buffer, int num_shorts);
+// stb_vorbis (vendored src/trt/vendor_stb_vorbis.c): the canonical
+// declarations + the size/offset static_asserts live in stb_vorbis_abi.h.
+// The old local copy here omitted max_frame_size, which is exactly the
+// 4-byte stack overflow that disabled FSB5 Vorbis decode on console.
+#include "stb_vorbis_abi.h"
 
 // Console decode gate, set by the host from the `fsb_decode` setting. Only the
 // Windows build consults it (the Linux gate always decodes, because
 // test_fmod_studio asserts real PCM).
 std::atomic<bool> g_fsb5_console_decode{false};
 
-void trt_fsb5_set_console_decode(int on) {
+extern "C" void trt_fsb5_set_console_decode(int on) {
   g_fsb5_console_decode.store(on != 0);
-}
 }
 
 namespace {
