@@ -67,6 +67,8 @@ find "$out/layout/Assets" -type f ! -name 'StoreLogo.png' \
   ! -name 'SplashScreen.png' -delete
 find "$out/layout/Assets" -type d -empty -delete
 
+if [[ "${STAGE_ONLY:-0}" == 1 ]]; then exit 0; fi
+
 # ---- test cert (never committed; subject == Publisher) ----------------------
 # Compare the cert with the staged manifest Publisher in RFC2253 order.
 # The slash-delimited openssl req argument uses a different order and syntax.

@@ -1,0 +1,96 @@
+name: Xbox 简体中文版
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'package/**'
+      - 'tools/**'
+      - 'third_party/**'
+      - '.github/workflows/xbox.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TRT_JOBS: '4'
+      UWP_CROSSBUILD: ${{ github.workspace }}/tools/uwp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 安装交叉编译工具
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers mono-devel mono-utils python3-pil
+          mkdir -p ~/.local/bin
+          ln -sf /usr/lib/llvm-19/bin/clang ~/.local/bin/clang-19
+          ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
+          echo "/usr/lib/llvm-19/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        id: sdk
+        with:
+          path: ~/.cache/uwp-crossbuild/xwin
+          key: windows-x64-xwin-010-v1
+      - name: 准备 Windows SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 4 https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/xwin.tar.gz
+          echo 'd870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  /tmp/xwin.tar.gz' | sha256sum -c -
+          tar xf /tmp/xwin.tar.gz -C /tmp
+          "$(find /tmp/xwin* -name xwin -type f | head -1)" --accept-license --arch x86_64 splat --output "$HOME/.cache/uwp-crossbuild/xwin"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/tiramisu/mono-uwp/out
+          key: mono-x64-${{ hashFiles('third_party/mono-uwp/**','tools/uwp/**') }}
+      - name: 构建 FNA 并运行离线测试
+        run: |
+          third_party/build-fna-stack.sh
+          tools/build-test.sh > /tmp/gate.log 2>&1 || { tail -100 /tmp/gate.log; exit 1; }
+          tail -10 /tmp/gate.log
+      - name: 编译 Xbox 客户端并整理资源
+        run: |
+          SKIP_GATE=1 tools/build-host.sh
+          STAGE_ONLY=1 tools/pack.sh
+          tar -cf layout.tar -C out/layout .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: layout-x64
+          path: layout.tar
+          retention-days: 1
+  package:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: layout-x64
+      - name: 打包、签名并验证安装包
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir layout,release
+          tar -xf layout.tar -C layout
+          $sdk = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
+          $pkg = 'release\Tiramisu-zh-CN-x64.msix'
+          & "$sdk\MakeAppx.exe" pack /d layout /p $pkg /o
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=TiramisuDev' -KeyExportPolicy NonExportable -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(365)
+          Export-Certificate -Cert $cert -FilePath release\dev.cer
+          & "$sdk\SignTool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $pkg
+          Import-Certificate -FilePath release\dev.cer -CertStoreLocation Cert:\CurrentUser\Root
+          & "$sdk\SignTool.exe" verify /pa /v $pkg
+          & "$sdk\MakeAppx.exe" unpack /p $pkg /d check /o
+          foreach ($item in 'tiramisu.exe','AppxSignature.p7x','AppxManifest.xml','mono\4.5\mscorlib.dll') {
+            if (!(Test-Path "check\$item")) { throw "Missing $item" }
+          }
+          Get-FileHash $pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tiramisu-zh-CN-x64
+          path: release/
+          if-no-files-found: error

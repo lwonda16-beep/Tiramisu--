@@ -12,7 +12,6 @@ CB="${UWP_CROSSBUILD:-$here/../gow-uwp/ref/uwp-crossbuild}"
 [[ -x "$CB/scripts/build.sh" ]] || CB="$HOME/gow-uwp/ref/uwp-crossbuild"
 [[ -x "$CB/scripts/build.sh" ]] || { echo "ERROR: uwp-crossbuild wrapper not found (set UWP_CROSSBUILD)" >&2; exit 2; }
 [[ -d "$HOME/.cache/uwp-crossbuild/xwin/sdk" ]] || { echo "ERROR: no SDK — run: xwin --accept-license --arch x86_64 splat --output ~/.cache/uwp-crossbuild/xwin" >&2; exit 2; }
-command -v makemsix >/dev/null || { echo "ERROR: makemsix not in PATH" >&2; exit 2; }
 
 # --- 1. build the offline test first: loader core must be green on host ------
 if [[ -n "${SKIP_GATE:-}" ]]; then
