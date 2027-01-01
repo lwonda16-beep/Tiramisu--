@@ -1891,3 +1891,10 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_https_streaming.cpp "$out/libtrt.a" -lpthread \
   -o "$out/test_https_streaming"
 "$out/test_https_streaming"
+
+# --- 79. Selectable Mesa D3D12 backend (GLOn12 / Dozen / spirv_to_dxil):
+#         default D3D11, settings.ini + env toggle, automatic D3D11 fallback
+#         when ICD or DXIL signing is absent, WGL/Vulkan ICD dispatch, and
+#         5120 MB GPU memory budget accounting. ---
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie   tests/test_mesa_backend.cpp src/host/settings.cpp "$out/libtrt.a" -lpthread   -o "$out/test_mesa_backend"
+"$out/test_mesa_backend"
