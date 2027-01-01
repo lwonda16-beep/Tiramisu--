@@ -723,6 +723,43 @@ int main() {
           "clearing the profile restores identity remap");
   }
 
+  {
+    longan::host_settings mem{};
+    const int cases[][2] = {{512,1024},{1024,1024},{4096,4096},{5120,5120},{5121,5120},{8192,5120}};
+    for (const auto& c : cases) {
+      mem.apply_ini("memory_budget_mb=" + std::to_string(c[0]) + "\n");
+      CHECK(mem.memory_budget_mb == c[1], "memory budget keeps in-range values and clamps to console limit");
+    }
+    longan::host_settings base{};
+    base.memory_budget_mb = 8192;
+    CHECK(longan::settings_store(base, root), "store memory budget above console limit");
+    longan::settings_load(root);
+    CHECK(longan::trt_settings_memory_budget_mb() == 5120, "stored memory budget clamps to 5120 MB");
+    const std::string titles = root + "/memory-titles";
+    longan::settings_write_profile_stub(titles, "RACCOIN");
+    auto profile = [&](const char* text) {
+      FILE* f = fopen((titles + "/tiramisu.profile.ini").c_str(), "wb");
+      fputs(text, f);
+      fclose(f);
+      longan::settings_load_profile("", titles);
+    };
+    profile("memory_budget_mb=4096\n");
+    CHECK(longan::trt_settings_memory_budget_mb() == 4096, "per-game profile keeps 4096 MB budget");
+    profile("memory_budget_mb=8192\n");
+    CHECK(longan::trt_settings_memory_budget_mb() == 5120, "per-game profile clamps to 5120 MB");
+    longan::settings_clear_profile();
+    CHECK(longan::trt_settings_memory_budget_mb() == 5120, "clearing profile restores global memory budget");
+    constexpr uint64_t mib = 1024ULL * 1024ULL;
+    CHECK(longan::settings_effective_memory_budget(8192,0,0)==5120 &&
+          longan::settings_effective_memory_budget(0,0,0)==5120 &&
+          longan::settings_effective_memory_budget(4096,0,0)==4096,
+          "displayed memory budget falls back to configured value within console limit");
+    CHECK(longan::settings_effective_memory_budget(5120,1024*mib,2048*mib)==1024 &&
+          longan::settings_effective_memory_budget(4096,1024*mib,5120*mib)==4096 &&
+          longan::settings_effective_memory_budget(4096,2048*mib,2048*mib)==1,
+          "displayed memory budget respects available OS memory");
+  }
+
 #ifdef _WIN32
   RemoveDirectoryA(root.c_str());
 #else

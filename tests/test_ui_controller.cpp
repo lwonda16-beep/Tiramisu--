@@ -10,6 +10,7 @@
 //      initial delay, 100ms repeat cadence, clean direction-change reset,
 //      D-pad priority over stick drift, stick deadzone + hysteresis (no
 //      chatter), and dominant-axis cardinal lock (no diagonal double-fire).
+#include <algorithm>
 #include "../src/host/ui_controller.h"
 #include "../src/host/ui_sfx.h"
 
@@ -354,7 +355,7 @@ static void test_console() {
     ui.back();
     CHECK(!ui.open() && !ui.drawer(), "back dismisses the library panel");
   }
-  for (int id : {1,2,14,15,16,18,24,32,36,44,49,50,54,55}) {
+  for (int id : {1,2,15,16,18,24,32,36,44,49,50,54,55}) {
     const auto r=slider_range(id);
     CHECK(r.high>r.low && r.value_at(-.1f)==r.low && r.value_at(1.1f)==r.high, "slider endpoints");
     int previous=r.low;
@@ -364,8 +365,12 @@ static void test_console() {
       previous=value;
     }
   }
-  CHECK(slider_range(14).value_at(.5f)==4608 && slider_range(44).value_at(.52f)==35,
-        "memory and dimming snap to supported steps");
+  CHECK(slider_range(14).low==slider_range(14).high,"memory budget is read-only");
+  CHECK(std::count(k_settings_section_defs[5].rows.begin(),
+                   k_settings_section_defs[5].rows.begin()+k_settings_section_defs[5].row_count,14)==1 &&
+        k_settings_section_defs[5].rows[3]==14 && k_settings_section_defs[5].rows[4]==17,
+        "read-only memory budget keeps its Compatibility row and neighbors");
+  CHECK(slider_range(44).value_at(.52f)==35,"dimming snaps to supported steps");
   for (int i=0;i<890;++i) ui.advance(1.f/60,true,false);
   CHECK(!ui.fade, "Home stays interactive until 15 seconds");
   for (int i=0;i<80;++i) ui.advance(1.f/60,true,false);

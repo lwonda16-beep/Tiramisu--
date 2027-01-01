@@ -2,6 +2,11 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **Read-only game memory budget:** the TV and web settings now show the
+  effective memory budget instead of an editable slider. `settings.ini` and
+  per-game profiles still support `memory_budget_mb`, clamped to 1024–5120 MB
+  (the Xbox limit).
+
 - **Kernel32 VEH (HotSpot JVM safepoint / implicit null checks):** harden PE64
   `AddVectoredExceptionHandler` / `RemoveVectoredExceptionHandler` dispatch for
   `PAGE_NOACCESS` safepoint polls and null-pointer traps. Linux `SIGSEGV` now

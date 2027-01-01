@@ -661,7 +661,7 @@ int host_settings::apply_ini(const std::string& text) {
     } else if (key == "frame_rate_cap") {
       frame_rate_cap = clampi(parse_ini_int(val), 0, 120);
     } else if (key == "memory_budget_mb") {
-      memory_budget_mb = clampi(parse_ini_int(val), 1024, 8192);
+      memory_budget_mb = clampi(parse_ini_int(val), 1024, k_console_memory_budget_mb);
     } else if (key == "deferred_vmem_threshold_mb") {
       deferred_vmem_threshold_mb = clampi(parse_ini_int(val), 1, 512);
     } else if (key == "vsync") {

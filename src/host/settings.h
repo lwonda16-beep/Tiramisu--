@@ -17,6 +17,24 @@
 
 namespace longan {
 
+// Xbox caps UWP games at 5 GB. Matches console_hardware_info::dev_mode_game_budget_mb.
+inline constexpr int k_console_memory_budget_mb = 5120;
+
+inline unsigned settings_memory_budget_cap(int configured_mb) {
+  if (configured_mb <= 0) return k_console_memory_budget_mb;
+  return static_cast<unsigned>(configured_mb < k_console_memory_budget_mb
+                                   ? configured_mb : k_console_memory_budget_mb);
+}
+
+inline unsigned settings_effective_memory_budget(int configured_mb, uint64_t usage, uint64_t limit) {
+  unsigned budget = settings_memory_budget_cap(configured_mb);
+  if (!limit) return budget;
+  constexpr uint64_t mib = 1024ULL * 1024ULL;
+  const uint64_t headroom = usage < limit ? (limit - usage) / mib : 0;
+  if (!headroom) return 1;
+  return headroom < budget ? static_cast<unsigned>(headroom) : budget;
+}
+
 struct host_settings {
   // ---- game defaults ----
   std::string default_input = "auto";  // auto | controller | kbm | pad2kbm
@@ -84,7 +102,7 @@ struct host_settings {
   // ---- performance & tuning ----
   int resolution_scale = 100;          // render resolution %, 50..200; ignored while tfx_upscale is on (no double-scale)
   int frame_rate_cap = 60;             // 0=unlimited, 30, 60, 120
-  int memory_budget_mb = 4096;         // guest heap cap, 1024..8192
+  int memory_budget_mb = 4096;         // guest heap cap, 1024..5120 (settings.ini or game profile)
   int deferred_vmem_threshold_mb = 16; // deferred virtual commit threshold, 1..512
   bool vsync = true;                   // present with VSync
   bool shader_cache = true;             // cache SPIR-V->HLSL translations and HLSL->DXBC bytecode on disk

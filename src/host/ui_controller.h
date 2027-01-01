@@ -392,7 +392,6 @@ constexpr setting_range slider_range(int row) {
   switch (row) {
     case 1: return {1,100,2};
     case 2: return {1,100,5};
-    case 14: return {1024,8192,128};
     case 15: return {0,50,5};
     case 16: return {10,50,5};
     case 18: return {50,200,10};
@@ -447,7 +446,7 @@ inline constexpr std::array<settings_section_def, k_settings_section_count>
          7,
          {56, 7, 8, 11, 27, 47, 48}},
         {L"Compatibility",
-         L"Change the Windows version games see, adjust memory limits and reuse compiled shaders.",
+         L"Change the Windows version games see, view the memory budget and reuse compiled shaders.",
          9,
          {4, 5, 6, 14, 17, 50, 51, 52, 53}},
         {L"Help & Feedback",

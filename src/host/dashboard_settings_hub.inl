@@ -13,7 +13,7 @@ void settings_summary(int section,wchar_t (&out)[96]) {
     case 2: swprintf(out,96,L"%ls  ·  %ls",value(22),on(25)?L"Animated":L"Still"); break;
     case 3: swprintf(out,96,L"%ls  ·  %ls ms buffer",value(45),value(16)); break;
     case 4: swprintf(out,96,L"%ls  ·  %ls",on(56)?L"24-hour":L"12-hour",on(47)?L"Mods on":L"Mods off"); break;
-    case 5: swprintf(out,96,L"%ls MB memory budget",value(14)); break;
+    case 5: swprintf(out,96,L"Memory: %ls",value(14)); break;
     case 6: swprintf(out,96,L"Crash reports %ls",on(21)?L"on":L"off"); break;
     case 7: swprintf(out,96,L"Preferences only"); break;
   }

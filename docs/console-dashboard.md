@@ -28,6 +28,10 @@ console power actions. In a running game the existing in-game menu shortcuts sti
 
 ## Preferences
 
+- Compatibility in the TV settings, and the web settings page, show the effective
+  game memory budget as read-only. The Xbox limit is 5,120 MB. To use less memory,
+  set `memory_budget_mb` in `settings.ini` or a per-game profile.
+
 - Appearance controls the artwork crop motion, sampling of accent colors, dimming, and
   idle gallery. After 15 seconds of inactivity on full-screen Home, controls fade to reveal
   the selected game's artwork, logo and clock. A wake press is consumed. Background

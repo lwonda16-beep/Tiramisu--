@@ -2248,6 +2248,20 @@ void run_guest_trapped(trt_image* img, char* detail, size_t cap) {
   // on every path, including exception unwind.
 }
 
+// Effective budget shared by game launch and the read-only settings row.
+static unsigned effective_memory_budget_mb(int configured_mb) {
+  unsigned budget_mb = longan::settings_memory_budget_cap(configured_mb);
+  try {
+    using winrt::Windows::System::MemoryManager;
+    const auto usage = MemoryManager::AppMemoryUsage();
+    const auto limit = MemoryManager::AppMemoryUsageLimit();
+    budget_mb = longan::console_guest_memory_budget_mb(budget_mb, usage, limit);
+  } catch (const winrt::hresult_error&) {
+    // A console OS that cannot query the cap still uses its configured budget.
+  }
+  return budget_mb;
+}
+
 // Settings the bridge layers read once per launch. Pushed rather than pulled
 // so the runtime keeps its weak-symbol contract with offline test binaries.
 static void apply_bridge_launch_settings() {
@@ -2258,18 +2272,7 @@ static void apply_bridge_launch_settings() {
   trt_fsb5_set_console_decode(longan::trt_settings_fsb_decode() ? 1 : 0);
 
   const int configured_mb = longan::trt_settings_memory_budget_mb();
-  if (configured_mb > 0) {
-    auto budget_mb = static_cast<unsigned>(configured_mb);
-    try {
-      using winrt::Windows::System::MemoryManager;
-      const auto usage = MemoryManager::AppMemoryUsage();
-      const auto limit = MemoryManager::AppMemoryUsageLimit();
-      budget_mb = longan::console_guest_memory_budget_mb(budget_mb, usage, limit);
-    } catch (const winrt::hresult_error&) {
-      // A console OS that cannot query the cap still uses its configured budget.
-    }
-    trt_mem_budget_set_mb(budget_mb);
-  }
+  if (configured_mb > 0) trt_mem_budget_set_mb(effective_memory_budget_mb(configured_mb));
 }
 
 #ifdef _WIN32
@@ -3267,10 +3270,21 @@ void sync_settings_rows() {
   wcscpy(g_set_rows[i].label, L"Frame rate cap");
   set_cap(g_set_rows[i], s.frame_rate_cap);
   ++i;
-  // 14 memory budget
-  wcscpy(g_set_rows[i].label, L"Guest memory budget (MB)");
-  g_set_rows[i].is_int = true;
-  swprintf(g_set_rows[i].value, 64, L"%d", s.memory_budget_mb);
+  // 14 memory budget (read-only; keep the stable row index)
+  wcscpy(g_set_rows[i].label, L"Game memory budget");
+  g_set_rows[i].is_bool = false; g_set_rows[i].is_choice = false;
+  g_set_rows[i].is_int = false;
+  {
+    const unsigned mb = effective_memory_budget_mb(s.memory_budget_mb);
+    const bool profile_lower = s.memory_budget_mb > 0 &&
+                               s.memory_budget_mb < longan::k_console_memory_budget_mb &&
+                               mb == static_cast<unsigned>(s.memory_budget_mb);
+    const wchar_t* source = profile_lower ? L"from settings" : L"set by Xbox";
+    if (mb >= 1000)
+      swprintf(g_set_rows[i].value, 64, L"%u,%03u MB (%ls)", mb / 1000, mb % 1000, source);
+    else
+      swprintf(g_set_rows[i].value, 64, L"%u MB (%ls)", mb, source);
+  }
   ++i;
   // 15 input deadzone
   wcscpy(g_set_rows[i].label, L"Controller stick deadzone (%)");
@@ -3573,7 +3587,7 @@ void apply_setting_row(longan::host_settings& s, int i, const longan::ui_setting
   else if (i == 11) s.quick_menu_enabled = (wcscmp(r.value, L"1") == 0);
   else if (i == 12) s.vsync = (wcscmp(r.value, L"1") == 0);
   else if (i == 13) s.frame_rate_cap = _wtoi(r.value);
-  else if (i == 14) s.memory_budget_mb = _wtoi(r.value);
+  else if (i == 14) { /* Read-only: preserve settings.ini and profile values. */ }
   else if (i == 15) s.input_deadzone = _wtoi(r.value);
   else if (i == 16) s.audio_buffer_ms = _wtoi(r.value);
   else if (i == 17) s.shader_cache = (wcscmp(r.value, L"1") == 0);
@@ -3697,6 +3711,7 @@ void request_settings_reset() {
 // toggle for bools. Returns true when something changed.
 bool edit_setting_row(int dir) {
   if (g_set_selected < 0 || g_set_selected >= g_set_count) return false;
+  if (g_set_selected == 14) return false;  // read-only memory budget
   if (g_set_selected == 26) {
     longan::motion::editor.open();
     return false;

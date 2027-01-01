@@ -33,6 +33,7 @@
 #include "launch_guard.h"
 #include "install_target.h"
 #ifdef TIRAMISU_UWP_HOST
+  #include <winrt/Windows.System.h>
   #include "cover_art.h"
   #include "telemetry.h"
   // Live stream (issue #16, slice 1). The recorder state is pure logic; the
@@ -4548,6 +4549,24 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
     return false;
   }
   if (url_path == "/api/settings" && strcmp(method, "GET") == 0) {
+    auto web_settings_json = [](const host_settings& settings) {
+      uint64_t usage = 0, limit = 0;
+#ifdef TIRAMISU_UWP_HOST
+      try {
+        usage = winrt::Windows::System::MemoryManager::AppMemoryUsage();
+        limit = winrt::Windows::System::MemoryManager::AppMemoryUsageLimit();
+      } catch (...) {
+        usage = 0;
+        limit = 0;
+      }
+#endif
+      std::string json = dashboard_settings_json(settings);
+      json.pop_back();
+      json += ",\"effective_memory_budget_mb\":";
+      json += std::to_string(settings_effective_memory_budget(settings.memory_budget_mb, usage, limit));
+      json += "}";
+      return json;
+    };
     const std::string game_q = url_decode(query_param(query, "game"), false);
     if (!game_q.empty()) {
       std::string name;
@@ -4562,10 +4581,10 @@ bool handle_one_request(sock_t s, bool* out_keep_alive) {
       }
       const auto profile = settings_title_profile_dir(g_local_state_dir, game);
       respond(s, "200 OK", "application/json",
-              dashboard_settings_json(settings_get_for_game(game, profile)));
+              web_settings_json(settings_get_for_game(game, profile)));
       return false;
     }
-    respond(s, "200 OK", "application/json", dashboard_settings_json(settings_get_global()));
+    respond(s, "200 OK", "application/json", web_settings_json(settings_get_global()));
     return false;
   }
   if (url_path == "/api/settings" && strcmp(method, "POST") == 0) {

@@ -212,8 +212,9 @@ Current profile mechanics to confirm against source
   the Present path for vsync/frame_rate_cap. texture_quality currently
   clamps anisotropy in the built-in D3D12 sampler path. Measure the actual
   consumer before reporting a D3D11 texture or frame-rate change.
-- memory_budget_mb configures a guest budget subject to app usage and OS
-  limits. File-backed streaming, shader_cache, write_watch, OS personality
+- memory_budget_mb configures a guest budget in settings.ini or a game profile,
+  clamped to 1024-5120 MB and subject to app usage and OS limits. The settings UI
+  shows the effective budget read-only. File-backed streaming, shader_cache, write_watch, OS personality
   and audio_buffer_ms each need a relevant test. Enable fsb_decode only
   when testing the particular codec path, with its prior console stability
   issues in mind. Keep unrelated overrides out of the candidate profile.

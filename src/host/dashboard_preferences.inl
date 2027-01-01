@@ -60,7 +60,7 @@ void draw_preference_preview(int section, int id) {
   text_out(g_f_h2,x,sy(432),w,sy(70),g_set_rows[id].label,g_br_white);
   text_out(g_f_body,x,sy(502),w,sy(140),k_setting_help[id],g_br_sub);
   if (id==48) text_out(g_f_small,x,sy(660),w,sy(52),L"Applies after restart",g_br_accent);
-  if (id==4) text_out(g_f_small,x,sy(660),w,sy(52),L"Read only",g_br_accent);
+  if (id==4 || id==14) text_out(g_f_small,x,sy(660),w,sy(52),L"Read only",g_br_accent);
   if (id==43 && g_set_rows[3].value[0]==L'0')
     text_out(g_f_small,x,sy(660),w,sy(52),L"Turn on Controller vibration to use this.",g_br_accent);
 }
@@ -86,7 +86,7 @@ int draw_preference_rows(const preference_layout& layout,const settings_section_
       b.h=sy(68);
     }
     const float edge=b.x+b.w-sx(18), middle=b.y+b.h*.5f;
-    const float value_w=sx(r.is_bool ? 88 : r.is_int ? 218 : 210);
+    const float value_w=sx(id==14 ? 340 : r.is_bool ? 88 : r.is_int ? 218 : 210);
     text_out_line(g_f_h2,b.x+sx(26),b.y,b.w-sx(54)-value_w,b.h,preference_label(id),ink,
                   DWRITE_TEXT_ALIGNMENT_LEADING,DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (r.is_bool) {
@@ -187,7 +187,7 @@ void draw_settings_screen() {
       else draw_controller_footer({{L'A',action},{L'X',L"Next group"},{L'B',L"Back"}});
     } else if (r.is_int || r.is_choice)
       draw_controller_footer({{L'<',L"Adjust"},{L'T',L"Change section"},{L'B',L"Back"}});
-    else if (g_set_selected==4)
+    else if (g_set_selected==4 || g_set_selected==14)
       draw_controller_footer({{L'T',L"Change section"},{L'B',L"Back"}});
     else draw_controller_footer({{L'A',action},{L'T',L"Change section"},{L'B',L"Back"}});
   }

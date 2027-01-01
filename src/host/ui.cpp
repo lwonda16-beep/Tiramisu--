@@ -230,7 +230,7 @@ constexpr const wchar_t* k_setting_help[] = {
     L"Enables the Shift+Tab shortcut for the in-game menu.",
     L"Synchronizes presentation with the display refresh where supported.",
     L"Limits the runtime's target frame rate. Off removes the cap.",
-    L"Limits the guest heap inside the console's available memory.",
+    L"Xbox limits games to 5,120 MB, and available memory can lower this value. Configure a lower budget in settings.ini or a game's profile.",
     L"Ignores small stick movements around the controller's neutral position.",
     L"Shorter buffers reduce delay. Increase this if you hear clicks or dropouts.",
     L"Reuses compiled shaders in runtime paths that support caching.",

@@ -80,6 +80,11 @@ profile/web only.
 [D3D12 sampler settings](../src/trt/bridge_d3d12.cpp) ·
 [Launch budget and audio setup](../src/host/main.cpp)
 
+The TV and web settings show the effective game memory budget as a read-only
+value. Set a lower budget only in `settings.ini` or a per-game
+`tiramisu.profile.ini` using `memory_budget_mb`; values are clamped to
+1024–5120 MB because Xbox caps UWP games at 5 GB.
+
 ## Known game profiles
 
 These example values are starting points. Include only overrides with a
