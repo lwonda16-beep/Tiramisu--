@@ -61,12 +61,15 @@
 - **Notes:** Minimal-corpus run (exe + UnityPlayer + GameAssembly) reaches
   UnityMain2 then exits rc=1. Full-corpus run (with baselib, DStorage, data)
   SIGSEGVs inside `trt_RtlVirtualUnwind` — UnityPlayer's exception path hands
-  the unwinder corrupted/unmapped unwind metadata. Fixed: the unwinder now
-  validates unwind-info pointers against registered guest images and returns
-  a clean "unwind failed" verdict instead of crashing the host. Re-measurement
-  pending with the hardened unwinder.
-- **Gaps:** UnityPlayer SEH unwind metadata validation (hardened, re-measure);
-  DStorage DLLs excluded from minimal corpus.
+  the unwinder corrupted/unmapped unwind metadata and/or a stale RSP. Fixed:
+  the unwinder now validates the image base, `.pdata` entry, `UNWIND_INFO`
+  pointer, chain target and every guest stack read through a kernel-backed
+  fault-safe reader, and returns a clean "unwind failed" verdict with a named
+  `ehfix:` diagnostic instead of crashing the host. Re-measurement pending with
+  the hardened unwinder (offline `tests/test_unwind_safety.cpp` covers 12
+  valid/malformed cases; no Xbox hardware run yet).
+- **Gaps:** UnityPlayer SEH unwind metadata validation (hardened offline,
+  re-measure on hardware); DStorage DLLs excluded from minimal corpus.
 
 ### OrTMM (embedded CPython 3.13 app, PE32+)
 - **Status:** Tier C (offline) — named livelock, capped
