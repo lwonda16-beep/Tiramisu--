@@ -417,6 +417,19 @@ int main() {
     std::string sfpa_ini = longan::settings_title_preset_ini(668210, "Super Fancy Pants Adventure");
     CHECK(sfpa_ini.find("default_input=controller") != std::string::npos, "SFPA preset sets controller");
 
+    // ULTRAKILL (AppID 1229490): native controller menu navigation is broken,
+    // so the built-in preset selects pad2kbm and caps the guest at 60 FPS.
+    std::string uk_app_ini = longan::settings_title_preset_ini(1229490, "ULTRAKILL");
+    CHECK(uk_app_ini.find("default_input=pad2kbm") != std::string::npos,
+          "ULTRAKILL AppID preset sets pad2kbm");
+    CHECK(uk_app_ini.find("frame_rate_cap=60") != std::string::npos,
+          "ULTRAKILL AppID preset sets 60 fps cap");
+    std::string uk_name_ini =
+        longan::settings_title_preset_ini(0, "ULTRAKILL Demo");
+    CHECK(uk_name_ini.find("default_input=pad2kbm") != std::string::npos &&
+              uk_name_ini.find("frame_rate_cap=60") != std::string::npos,
+          "ULTRAKILL Demo folder-name preset sets pad2kbm and 60 fps cap");
+
     // Test automatic profile layering for a title directory
     std::string title_dir = root + "/FactorioGame";
 #ifdef _WIN32

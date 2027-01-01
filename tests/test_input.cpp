@@ -467,7 +467,125 @@ int main() {
     int px = 0, py = 0;
     trt_mouse_pos(&px, &py);
     CHECK(px == 199 && py == 199, "mouse_move clamps within ClipCursor rect");
+    trt_input_pointer_move(150, 150, true);
+    trt_mouse_pos(&px, &py);
+    CHECK(px == 199 && py == 199,
+          "suppress_delta pointer move does not snap under a normal clip");
     trt_ClipCursor(nullptr);
+  }
+
+  // FPS look (pad2kbm): while the cursor is hidden or pinned to a 1x1 centre
+  // lock, WM_INPUT relative deltas from the right thumbstick stay exact even
+  // when the virtual cursor would otherwise clamp at the screen edge, and a
+  // SetCursorPos(center) recenter never injects a delta or WM_INPUT spike.
+  {
+    trt_input_reset_cursor_mode(false);
+    trt_msg drain{};
+    while (trt_msg_peek(&drain, true)) {}
+    trt_input_display_size(1920, 1080);
+    struct rid { u16 page, usage; u32 flags; u64 hwnd; } rm = {1, 2, 0, 0};
+    CHECK(trt_RegisterRawInputDevices(&rm, 1, sizeof(rm)) == 1,
+          "FPS raw mouse device registered");
+    trt_input_set_cursor_pos(960, 540);
+    trt_input_show_cursor(false);            // Unity CursorLockMode.Locked
+    i32 lock_rc[4] = {960, 540, 961, 541};   // pinned 1x1 centre trap
+    CHECK(trt_ClipCursor(lock_rc) == 1, "FPS ClipCursor pin enabled");
+
+    // The look stream must not be clamped to the 1x1 trap: a GetCursorPos
+    // based Unity FPS reads the roamed position between recenters.
+    trt_input_mouse_delta_raw(200, 0);
+    int rove_x = 0, rove_y = 0;
+    trt_mouse_pos(&rove_x, &rove_y);
+    CHECK(rove_x == 1160 && rove_y == 540,
+          "pinned-lock delta roams the virtual cursor for GetCursorPos look");
+    trt_input_set_cursor_pos(960, 540);
+    trt_mouse_delta(&rove_x, &rove_y);
+    while (trt_msg_peek(&drain, true)) {}
+
+    // Drive the virtual cursor far past the right edge: every WM_INPUT must
+    // carry the exact thumbstick delta, never an edge-clamped remainder.
+    int raw_sum = 0, raw_msgs = 0, any_clamped = 0;
+    for (int i = 0; i < 12; ++i) {
+      trt_input_mouse_delta_raw(200, 0);
+      trt_msg m{};
+      while (trt_msg_peek(&m, true)) {
+        if (m.message == 0x00FFu) {
+          u8 buf[64]{};
+          u32 sz = sizeof(buf);
+          if (trt_GetRawInputData((void*)(uintptr_t)m.lparam, 0x10000003,
+                                  buf, &sz, 24) == 48) {
+            int rdx = 0;
+            memcpy(&rdx, buf + 36, 4);
+            raw_sum += rdx;
+            ++raw_msgs;
+            if (rdx != 200) ++any_clamped;
+          }
+        }
+      }
+    }
+    CHECK(raw_msgs == 12 && raw_sum == 2400 && any_clamped == 0,
+          "locked raw mouse deltas stay exact at the screen edge");
+
+    // Recenter like a game's per-frame cursor warp: it must not add to the
+    // delta accumulator nor post a synthetic WM_INPUT delta spike.
+    int consumed_x = 0, consumed_y = 0;
+    trt_mouse_delta(&consumed_x, &consumed_y);
+    while (trt_msg_peek(&drain, true)) {}
+    trt_input_set_cursor_pos(960, 540);
+    int spike_x = 0, spike_y = 0;
+    trt_mouse_delta(&spike_x, &spike_y);
+    bool recenter_input = false;
+    trt_msg m{};
+    while (trt_msg_peek(&m, true)) {
+      if (m.message == 0x00FFu) recenter_input = true;
+    }
+    CHECK(spike_x == 0 && spike_y == 0 && !recenter_input,
+          "SetCursorPos recenter injects no delta and no WM_INPUT spike");
+
+    // The next thumbstick delta after a recenter is still exact.
+    trt_input_mouse_delta_raw(150, -40);
+    bool saw_input = false;
+    int post_dx = 0, post_dy = 0;
+    while (trt_msg_peek(&m, true)) {
+      if (m.message == 0x00FFu) {
+        u8 buf[64]{};
+        u32 sz = sizeof(buf);
+        if (trt_GetRawInputData((void*)(uintptr_t)m.lparam, 0x10000003,
+                                buf, &sz, 24) == 48) {
+          memcpy(&post_dx, buf + 36, 4);
+          memcpy(&post_dy, buf + 40, 4);
+          saw_input = true;
+        }
+      }
+    }
+    CHECK(saw_input && post_dx == 150 && post_dy == -40,
+          "post-recenter thumbstick delta is exact");
+
+    // Hidden cursor with no clip: an absolute PointerMoved from the host
+    // desktop applies as relative motion, so a recenter cannot snap aim back.
+    trt_ClipCursor(nullptr);
+    trt_input_set_cursor_pos(960, 540);
+    trt_input_pointer_move(1900, 540, true);   // prime host position (dedup)
+    int locked_before = 0, locked_y = 0;
+    trt_mouse_pos(&locked_before, &locked_y);
+    trt_input_pointer_move(1905, 540, false);  // host moved 5px right
+    int locked_after = 0, locked_after_y = 0;
+    trt_mouse_pos(&locked_after, &locked_after_y);
+    CHECK(locked_after == locked_before + 5 && locked_after != 1905,
+          "locked pointer move applies relative motion, not host absolute snap");
+
+    // Releasing the lock (menu) restores Windows ClipCursor clamping.
+    trt_input_show_cursor(true);
+    i32 menu_rc[4] = {0, 0, 1000, 1000};
+    trt_ClipCursor(menu_rc);
+    trt_input_mouse_move(5000, 5000);
+    int menu_x = 0, menu_y = 0;
+    trt_mouse_pos(&menu_x, &menu_y);
+    CHECK(menu_x == 999 && menu_y == 999,
+          "unlocked menu mouse_move clamps to the window rect");
+    trt_ClipCursor(nullptr);
+    trt_input_reset_cursor_mode(false);
+    while (trt_msg_peek(&drain, true)) {}
   }
 
   // PostQuitMessage -> WM_QUIT with hwnd == 0 and GetMessageW == 0
