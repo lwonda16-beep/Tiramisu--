@@ -25,6 +25,7 @@
 #include "webxfer.h"
 #include "host_autopilot.h"
 #include "dev_drive.h"
+#include "install_target.h"
 #include "settings.h"
 #include "tfx_hotkey.h"
 #include "crash_report.h"
@@ -5531,6 +5532,13 @@ struct tiramisu_host
         longan::settings_get().dev_drive_games, !g_dev_games_dir.empty(),
         g_dev_games_dir, g_local_games_dir);
     CreateDirectoryA(g_games_dir.c_str(), nullptr);
+    {
+      const std::string incoming = longan::install_incoming_dir(g_games_dir);
+      if (!incoming.empty()) CreateDirectoryA(incoming.c_str(), nullptr);
+      const std::string line = "games: install root " + g_games_dir +
+                               " incoming " + incoming;
+      longan::log_line(line.c_str());
+    }
     longan::usb_storage::init(g_local_state, g_games_dir, install);
     if (!g_dev_games_dir.empty() && g_games_dir == g_dev_games_dir)
       longan::log_line("games: install root is D:\\DevelopmentFiles\\TiramisuGames");
@@ -5579,7 +5587,9 @@ struct tiramisu_host
     const wchar_t* graphics_step = SUCCEEDED(m_graphics_status)
         ? L"Direct3D 11 ready" : L"Display unavailable; check LAN dashboard logs";
     longan::webxfer_set_package_games_dir(g_package_games_dir);
-    const std::string url = longan::webxfer_start(g_local_state, 1920);
+    const std::string url = longan::webxfer_start_with_storage(
+        g_local_state, 1920, g_games_dir,
+        longan::install_incoming_dir(g_games_dir));
     snprintf(line, sizeof(line), "transfer: %s (QR on TV)", url.c_str());
     longan::log_line(line);
     longan::ui_set_qr(url);
@@ -7189,7 +7199,7 @@ struct tiramisu_host
 
       // ---- launch handoff (web + pad) ----
       if (!g_guest_running.load()) {
-        longan::portal_drop_poll(g_local_state, g_portal_games_dir);
+        longan::portal_drop_poll(g_local_state, g_portal_games_dir, g_games_dir);
         longan::usb_storage::poll_folder_picker();
         if (longan::usb_storage::poll()) rescan_games("usb-poll");
         {
