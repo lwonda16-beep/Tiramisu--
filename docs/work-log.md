@@ -2,6 +2,31 @@
 
 Entries are appended as work lands; every claim points at a gate or a file.
 
+## 2026-01-01 — LWJGL 2 display/input regression fixture
+
+- **The gap.** Legacy Java titles ship LWJGL 2, which creates its own Win32
+  window and reads input itself rather than going through GLFW. The individual
+  calls were already bridged, but nothing exercised the *sequence* a real
+  `org.lwjgl.opengl.Display` performs.
+- **The fixture.** `src/guest/guest_opengl.c` (`guest_lwjgl2_main`) now
+  enumerates display modes, registers an LWJGL window class, creates a window,
+  picks/sets a pixel format on the real DC, makes a WGL context current,
+  presents, pumps posted `WM_KEYDOWN`/`WM_MOUSEMOVE` to the guest `WndProc`,
+  checks keyboard state and cursor clip/position and tears the window down.
+  `tests/test_opengl.cpp` asserts the result bits; `tests/test_input.cpp`
+  covers `SetCapture`/`GetCapture`/`ReleaseCapture`, `LoadCursorW`/`SetCursor`,
+  `TrackMouseEvent`, `GetSystemMetrics`, `GetDoubleClickTime`,
+  `GetKeyNameTextW` and `GetKeyState`. The call map and the synthesised console
+  paths are recorded in `docs/lwjgl2-display-input.md`.
+- **No bridge code changed.** Every call in the sequence was already implemented
+  in `bridge_user32`/`bridge_gdi`/`bridge_opengl32`; the fixture is the regression
+  proof. `ChangeDisplaySettingsW`/`ChoosePixelFormat` remain synthesised
+  (fixed console mode/format) and `SetDeviceGammaRamp` still fails named.
+- **Verification:** `test_opengl tests/out/guest_opengl.exe` → 185 passed / 0
+  failed (`guest_opengl_main` returns `0x7ffff`); `test_input` → ALL PASS;
+  `test_openal tests/out/guest_openal.exe` → ALL PASS. Not yet run on Xbox
+  hardware: real window presentation, a real WGL context and live console input.
+
 ## 2026-12-01 — mscoree: a managed DLL's BOOL is now answered, not undefined
 
 - **The defect.** `mscoree!_CorDllMain` and `_CorExeMain` were bound to one
