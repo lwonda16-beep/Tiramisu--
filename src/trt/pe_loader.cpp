@@ -90,7 +90,19 @@ struct tls_template {
 
 } // namespace
 
-static std::mutex g_teb_mu;
+static std::mutex& teb_mutex() {
+  // Leaked so detached worker-thread TLS destructors can still unregister
+  // safely during process teardown.
+  static std::mutex* mu = new std::mutex();
+  return *mu;
+}
+
+struct ThreadTlsState;
+static std::vector<ThreadTlsState*>& tls_states() {
+  static auto* states = new std::vector<ThreadTlsState*>();
+  return *states;
+}
+
 static u8* g_guest_teb = nullptr;
 static u32 g_guest_tls_next = k_guest_tls_first_index;
 static std::atomic<u32> g_tls_epoch{1};
@@ -105,19 +117,32 @@ struct ThreadTlsState {
   std::vector<void**> retired_arrays;
   u32 epoch = 0;
   bool teb_inited = false;
-  ~ThreadTlsState() {
-    if (slots) {
-      for (size_t i = k_guest_tls_first_index; i < cap; ++i) {
-        free(slots[i]);
-      }
-      free(slots);
-      slots = nullptr;
-    }
-    for (void** old : retired_arrays) free(old);
-    void** exp = *(void***)(teb + 0x1780);
-    if (exp) free(exp);
-  }
+  bool registered = false;
+  // Windows guests run on the real OS TEB: remember where its
+  // ThreadLocalStoragePointer field lives while a guest call is active so a
+  // broadcast can retarget it when the slots array grows.
+  void** active_slot = nullptr;
+  int active_depth = 0;
+  ~ThreadTlsState();
 };
+
+ThreadTlsState::~ThreadTlsState() {
+  {
+    std::lock_guard<std::mutex> lk(teb_mutex());
+    auto& states = tls_states();
+    states.erase(std::remove(states.begin(), states.end(), this), states.end());
+  }
+  if (slots) {
+    for (size_t i = k_guest_tls_first_index; i < cap; ++i) {
+      free(slots[i]);
+    }
+    free(slots);
+    slots = nullptr;
+  }
+  for (void** old : retired_arrays) free(old);
+  void** exp = *(void***)(teb + 0x1780);
+  if (exp) free(exp);
+}
 
 static thread_local ThreadTlsState t_tls_state;
 
@@ -144,7 +169,7 @@ static void fill_teb_stack(u8* teb) {
 extern "C" u32 TRT_STDCALL trt_GetCurrentThreadId(void);
 
 static u8* ensure_shared_teb() {
-  std::lock_guard<std::mutex> lk(g_teb_mu);
+  std::lock_guard<std::mutex> lk(teb_mutex());
   if (!g_guest_teb) {
     u8* teb = (u8*)calloc(1, TRT_TEB_SIZE);
     if (!teb) return nullptr;
@@ -168,15 +193,70 @@ static u8* ensure_shared_teb() {
   return g_guest_teb;
 }
 
+// Materialize the current global TLS high-water mark, template blocks and
+// revocations into one thread's state. Caller holds teb_mutex().
+static void sync_state_locked(ThreadTlsState& ts) {
+  const u32 cur_epoch = g_tls_epoch.load(std::memory_order_acquire);
+  if (ts.slots && ts.epoch == cur_epoch) return;
+
+  const size_t needed = (size_t)g_guest_tls_next;
+  size_t target_cap = ts.cap ? ts.cap : 512;
+  while (target_cap < needed) target_cap *= 2;
+
+  void** arr = ts.slots;
+  size_t arr_cap = ts.cap;
+  if (!arr || target_cap > arr_cap) {
+    void** next = (void**)calloc(target_cap, sizeof(void*));
+    if (!next) return;
+    if (arr) memcpy(next, arr, arr_cap * sizeof(void*));
+    arr = next;
+    arr_cap = target_cap;
+  }
+
+  for (; ts.revoked_templates_seen < g_revoked_tls_templates.size();
+       ++ts.revoked_templates_seen) {
+    const u32 index = g_revoked_tls_templates[ts.revoked_templates_seen];
+    if (index < arr_cap) {
+      free(arr[index]);
+      arr[index] = nullptr;
+    }
+  }
+
+  for (const tls_template& tpl : g_tls_templates) {
+    if (tpl.index < arr_cap && arr[tpl.index] == nullptr) {
+      const size_t alloc_sz = tpl.total_size ? tpl.total_size : 1;
+      u8* block = (u8*)malloc(alloc_sz);
+      if (!block) continue;
+      const size_t copy_sz = tpl.raw.size() < alloc_sz ? tpl.raw.size()
+                                                       : alloc_sz;
+      if (copy_sz) memcpy(block, tpl.raw.data(), copy_sz);
+      if (alloc_sz > copy_sz) {
+        memset(block + copy_sz, 0, alloc_sz - copy_sz);
+      }
+      arr[tpl.index] = block;
+    }
+  }
+
+  if (arr != ts.slots) {
+    void** old = ts.slots;
+    if (old) ts.retired_arrays.push_back(old);
+    ts.slots = arr;
+    ts.cap = arr_cap;
+    // Publish the fully-initialized replacement array before retargeting the
+    // active guest TLS slot, so a running guest never sees a half-built slots
+    // vector.
+    std::atomic_thread_fence(std::memory_order_release);
+    if (ts.active_slot && *ts.active_slot == old) *ts.active_slot = arr;
+  }
+  *(void**)(ts.teb + 0x58) = (void*)ts.slots;
+  ts.epoch = cur_epoch;
+}
+
 static void sync_thread_tls_state() {
   ThreadTlsState& ts = t_tls_state;
-  const u32 cur_epoch = g_tls_epoch.load(std::memory_order_acquire);
-  if (ts.teb_inited && ts.epoch == cur_epoch && ts.slots != nullptr) return;
-
-  u8* shared = ensure_shared_teb();
-  if (!shared) return;
-
   if (!ts.teb_inited) {
+    u8* shared = ensure_shared_teb();
+    if (!shared) return;
     memset(ts.teb, 0, sizeof(ts.teb));
     fill_teb_stack(ts.teb);
     *(u64*)(ts.teb + 0x30) = (u64)(uintptr_t)ts.teb;  // Self
@@ -186,52 +266,19 @@ static void sync_thread_tls_state() {
     ts.teb_inited = true;
   }
 
-  std::lock_guard<std::mutex> lk(g_teb_mu);
-  const size_t needed = (size_t)g_guest_tls_next;
-  size_t target_cap = ts.cap ? ts.cap : 512;
-  while (target_cap < needed) target_cap *= 2;
-  if (!ts.slots || target_cap > ts.cap) {
-    void** next = (void**)calloc(target_cap, sizeof(void*));
-    if (!next) return;
-    if (ts.slots) {
-      memcpy(next, ts.slots, ts.cap * sizeof(void*));
-      ts.retired_arrays.push_back(ts.slots);
-    }
-    ts.slots = next;
-    ts.cap = target_cap;
+  std::lock_guard<std::mutex> lk(teb_mutex());
+  if (!ts.registered) {
+    tls_states().push_back(&ts);
+    ts.registered = true;
   }
-
-  for (; ts.revoked_templates_seen < g_revoked_tls_templates.size();
-       ++ts.revoked_templates_seen) {
-    const u32 index = g_revoked_tls_templates[ts.revoked_templates_seen];
-    if (index < ts.cap) {
-      free(ts.slots[index]);
-      ts.slots[index] = nullptr;
-    }
-  }
-
-  for (const tls_template& tpl : g_tls_templates) {
-    if (tpl.index < ts.cap && ts.slots[tpl.index] == nullptr) {
-      const size_t alloc_sz = tpl.total_size ? tpl.total_size : 1;
-      u8* block = (u8*)malloc(alloc_sz);
-      if (!block) continue;
-      if (!tpl.raw.empty()) memcpy(block, tpl.raw.data(), tpl.raw.size());
-      if (alloc_sz > tpl.raw.size()) {
-        memset(block + tpl.raw.size(), 0, alloc_sz - tpl.raw.size());
-      }
-      ts.slots[tpl.index] = block;
-    }
-  }
-
-  *(void**)(ts.teb + 0x58) = (void*)ts.slots;
-  ts.epoch = g_tls_epoch.load(std::memory_order_relaxed);
+  sync_state_locked(ts);
 }
 
 int trt_guest_tls_register(const u8* raw, size_t raw_size, size_t total_size,
                            u32* out_index) {
   if (!out_index) return -1;
   {
-    std::lock_guard<std::mutex> lk(g_teb_mu);
+    std::lock_guard<std::mutex> lk(teb_mutex());
     const u32 idx = g_guest_tls_next++;
     tls_template tpl;
     tpl.index = idx;
@@ -242,6 +289,10 @@ int trt_guest_tls_register(const u8* raw, size_t raw_size, size_t total_size,
     g_tls_templates.push_back(std::move(tpl));
     g_tls_epoch.fetch_add(1, std::memory_order_release);
     *out_index = idx;
+    // Engine threads already inside guest code cannot wait for their next
+    // host->guest boundary: publish the new template (and any slots-array
+    // growth) into every live thread right now.
+    for (ThreadTlsState* st : tls_states()) sync_state_locked(*st);
   }
   sync_thread_tls_state();
   return 0;
@@ -251,12 +302,13 @@ static void unregister_image_tls(u32 slot) {
   if (!slot) return;
   const u32 index = slot - 1;
   {
-    std::lock_guard<std::mutex> lk(g_teb_mu);
+    std::lock_guard<std::mutex> lk(teb_mutex());
     for (auto it = g_tls_templates.begin(); it != g_tls_templates.end(); ++it) {
       if (it->index != index) continue;
       g_revoked_tls_templates.push_back(index);
       g_tls_templates.erase(it);
       g_tls_epoch.fetch_add(1, std::memory_order_release);
+      for (ThreadTlsState* st : tls_states()) sync_state_locked(*st);
       break;
     }
   }
@@ -269,7 +321,24 @@ void trt_guest_tls_sync_thread(void) {
 
 void** trt_guest_tls_array(void) {
   sync_thread_tls_state();
+  std::lock_guard<std::mutex> lk(teb_mutex());
   return t_tls_state.slots;
+}
+
+void** trt_guest_tls_activate_slot(void** tls_slot) {
+  sync_thread_tls_state();
+  std::lock_guard<std::mutex> lk(teb_mutex());
+  ThreadTlsState& ts = t_tls_state;
+  ts.active_slot = tls_slot;
+  ++ts.active_depth;
+  return ts.slots;
+}
+
+void trt_guest_tls_deactivate_slot(void) {
+  std::lock_guard<std::mutex> lk(teb_mutex());
+  ThreadTlsState& ts = t_tls_state;
+  if (ts.active_depth > 0) --ts.active_depth;
+  if (ts.active_depth == 0) ts.active_slot = nullptr;
 }
 
 #if defined(_WIN32)

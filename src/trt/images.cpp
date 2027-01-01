@@ -1288,6 +1288,7 @@ void trt_restore_native_tls(void) {
       __readgsqword(0x30) + 0x58);
   *teb_tls_slot = g_saved_native_tls;
   g_saved_native_tls = nullptr;
+  trt_guest_tls_deactivate_slot();
 }
 
 extern "C" void** trt_enter_native_tls(void) {
@@ -1334,16 +1335,25 @@ u64 trt_call_guest_img(void* fn, trt_image* img, u64 a, u64 b, u64 c, u64 d) {
   void** const saved = *teb_tls_slot;
   const bool outer = g_saved_native_tls == nullptr;
   if (outer) g_saved_native_tls = saved;
-  const bool swapped = guest_tls && saved != guest_tls;
-  if (swapped) {
-    trt_guest_tls_bind_host_slots(g_saved_native_tls, guest_tls);
-    *teb_tls_slot = guest_tls;
+  bool activated = false;
+  bool swapped = false;
+  if (guest_tls) {
+    void** const current = trt_guest_tls_activate_slot(
+        const_cast<void**>(teb_tls_slot));
+    if (current) guest_tls = current;
+    activated = true;
+    if (saved != guest_tls) {
+      trt_guest_tls_bind_host_slots(g_saved_native_tls, guest_tls);
+      *teb_tls_slot = guest_tls;
+      swapped = true;
+    }
   }
   using guest_fn = u64 (*)(u64, u64, u64, u64);
   __try {
     return reinterpret_cast<guest_fn>(fn)(a, b, c, d);
   } __finally {
-    if (swapped) *teb_tls_slot = saved;
+    if (swapped && outer) *teb_tls_slot = saved;
+    if (activated) trt_guest_tls_deactivate_slot();
     if (outer) g_saved_native_tls = nullptr;
   }
 #else
