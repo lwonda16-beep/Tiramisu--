@@ -1,0 +1,5 @@
+LIBRARY ole32
+EXPORTS
+    CoInitializeEx
+    CoUninitialize
+    CoCreateInstance

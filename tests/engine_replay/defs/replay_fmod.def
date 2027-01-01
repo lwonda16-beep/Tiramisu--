@@ -1,0 +1,6 @@
+LIBRARY fmod
+EXPORTS
+    FMOD_System_Create
+    FMOD_System_Init
+    FMOD_System_Update
+    FMOD_System_Release

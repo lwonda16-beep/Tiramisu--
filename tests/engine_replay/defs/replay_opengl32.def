@@ -1,0 +1,15 @@
+LIBRARY opengl32
+EXPORTS
+    wglCreateContext
+    wglDeleteContext
+    wglMakeCurrent
+    wglGetCurrentContext
+    wglGetProcAddress
+    glClearColor
+    glClear
+    glViewport
+    glGenTextures
+    glBindTexture
+    glTexImage2D
+    glGetError
+    glGetString

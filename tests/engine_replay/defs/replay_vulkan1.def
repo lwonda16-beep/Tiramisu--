@@ -1,0 +1,17 @@
+LIBRARY vulkan-1
+EXPORTS
+    vkCreateInstance
+    vkDestroyInstance
+    vkEnumeratePhysicalDevices
+    vkGetPhysicalDeviceProperties
+    vkGetPhysicalDeviceQueueFamilyProperties
+    vkGetPhysicalDeviceImageFormatProperties
+    vkCreateDevice
+    vkDestroyDevice
+    vkGetDeviceQueue
+    vkCreateWin32SurfaceKHR
+    vkDestroySurfaceKHR
+    vkCreateSwapchainKHR
+    vkDestroySwapchainKHR
+    vkAcquireNextImageKHR
+    vkQueuePresentKHR

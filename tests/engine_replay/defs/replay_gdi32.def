@@ -1,0 +1,5 @@
+LIBRARY gdi32
+EXPORTS
+    ChoosePixelFormat
+    SetPixelFormat
+    SwapBuffers

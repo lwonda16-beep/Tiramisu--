@@ -1,0 +1,12 @@
+LIBRARY user32
+EXPORTS
+    RegisterClassExW
+    CreateWindowExW
+    DestroyWindow
+    DefWindowProcW
+    PeekMessageW
+    TranslateMessage
+    DispatchMessageW
+    GetDC
+    ReleaseDC
+    GetRawInputDeviceList
