@@ -2,6 +2,21 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **Exit-127 loader fixes & actionable failure diagnosis:** expanded
+  `trt_has_system_runtime` and `builtin_module_fallback` beyond `msvcp140*`
+  to cover all console runtime aliases (`vcruntime140*`, `concrt140*`,
+  `vcomp140*`, `d3dcompiler_4*`, `xinput*`, `ucrtbased`,
+  `mincore/onecore/onecoreuap/windowsapp`) and API-set contracts; normalized
+  `..` segments and recognized `C:\Windows\`, `System32\downlevel\`, and
+  `SysWOW64\downlevel\` in `can_use_system_module_for_path`; fixed
+  `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)` for bridge
+  functions via `trt_module_find_by_fn`; recorded failed PE32 `LoadLibrary`
+  loads into `e127log`; and wired structured exit-127 root-cause classification
+  (missing DLL, missing export, unloaded module, unimplemented API, guest debug
+  message) into `launch_failure.{h,cpp}` and `main.cpp` so the failure card,
+  per-game log, and support verdict name the specific blocker. Offline
+  regression coverage added in `tests/test_exit_127_rootcause.cpp` (31/31)
+  and wired into `tools/build-test.sh`.
 - **Registry (fixes #24):** corrected the predefined HKEY table so
   `HKEY_CURRENT_CONFIG` is `0x80000005` and `0x80000004` is the live
   `HKEY_PERFORMANCE_DATA` pseudo-key (plus `HKEY_CURRENT_USER_LOCAL_SETTINGS`),
