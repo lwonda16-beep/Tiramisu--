@@ -143,6 +143,8 @@ UWP_OBJ_DIR="$out/obj" "$CB/scripts/build.sh" --uwp \
   --link-arg mfplat.lib --link-arg mfreadwrite.lib --link-arg mfuuid.lib \
   --link-arg wmcodecdspuuid.lib --link-arg strmiids.lib \
   --link-arg bcrypt.lib --link-arg "$MONO_LIB" \
+  --link-arg windowsapp.lib --link-arg kernel32.lib --link-arg advapi32.lib \
+  --link-arg oleaut32.lib --link-arg user32.lib --link-arg crypt32.lib \
   --link-arg /STACK:0x800000 \
   --link-arg /BASE:0x180000000 \
   --link-arg "/DEF:$PWD/third_party/mono-bridges/host-bridges.def" \

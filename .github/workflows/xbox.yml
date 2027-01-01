@@ -25,7 +25,7 @@ jobs:
       - name: 安装交叉编译工具
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers glslang-tools mono-devel mono-utils python3-pil
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 ccache libsdl2-dev libvulkan-dev mesa-vulkan-drivers glslang-tools mono-devel mono-utils python3-pil
           mkdir -p ~/.local/bin
           ln -sf /usr/lib/llvm-19/bin/clang ~/.local/bin/clang-19
           ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
@@ -74,12 +74,26 @@ jobs:
           /tmp/controller
           clang++ -std=c++20 tests/test_dashboard_motion.cpp -o /tmp/motion
           /tmp/motion
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: host-llvm19-${{ github.sha }}
+          restore-keys: host-llvm19-
       - name: 编译 Xbox 客户端并整理资源
         run: |
           python3 tools/uwp-includes.py
-          SKIP_GATE=1 tools/build-host.sh
+          mkdir -p "$RUNNER_TEMP/ccache"
+          ln -s /usr/bin/ccache "$RUNNER_TEMP/ccache/clang-cl"
+          # build-host.sh prepends ~/.local/bin, so place the compiler behind ccache.
+          mv ~/.local/bin/clang-cl "$RUNNER_TEMP/clang-cl"
+          PATH="$RUNNER_TEMP/ccache:$RUNNER_TEMP:$PATH" SKIP_GATE=1 tools/build-host.sh
           STAGE_ONLY=1 tools/pack.sh
           tar -cf layout.tar -C out/layout .
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ~/.cache/ccache
+          key: host-llvm19-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
           name: layout-x64

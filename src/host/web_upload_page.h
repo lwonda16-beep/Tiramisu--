@@ -158,6 +158,114 @@ dialog::backdrop { background: #080b08d9; }
   "<pre id=logs style='margin-top:10px'>正在加载日志…</pre></div>"
   "<script>"
   "const zhOption=v=>({\"started\": \"已启动\", \"not found\": \"未找到\", \"install no longer available\": \"安装项已失效\", \"Internal storage\": \"内部存储\", \"Internal D: (Dev Drive)\": \"内部 D:（开发者驱动器）\", \"Internal U:\": \"内部 U:\", \"USB Direct Play Ready\": \"可直接从 USB 运行\", \"USB broker — download to Xbox to play\": \"需先下载到 Xbox 再运行\", \"full\": \"完全支持\", \"partial\": \"部分支持\", \"none\": \"不支持\", \"exe unreadable\": \"无法读取可执行文件\", \"not a Windows PE\": \"不是 Windows PE 程序\", \"invalid PE header\": \"无效的 PE 文件头\", \"x86 32-bit (JIT)\": \"x86 32 位 (JIT)\", \"ARM64 (Unsupported)\": \"ARM64（不支持）\", \"Unsupported Arch\": \"不支持的架构\", \"Anti-Cheat Detected (Blocked)\": \"检测到反作弊组件（已阻止）\", \"Xbox GDK / GameOS build (Unsupported)\": \"Xbox GDK / GameOS 版本（不支持）\", \"x64 D3D12 (Experimental)\": \"x64 D3D12（实验性）\", \"x64 Vulkan Ready\": \"x64 Vulkan 已就绪\", \"x64 Unity Ready\": \"x64 Unity 已就绪\", \"x64 D3D11 Ready\": \"x64 D3D11 已就绪\", \"x64 OpenGL (Experimental)\": \"x64 OpenGL（实验性）\", \"x64 D3D9 Ready\": \"x64 D3D9 已就绪\", \"x64 Windows Ready\": \"x64 Windows 已就绪\",\"auto\":\"自动\",\"controller\":\"手柄\",\"kbm\":\"键盘和鼠标\",\"pad2kbm\":\"手柄模拟键鼠\",\"integer\":\"整数缩放\",\"fsr1\":\"FSR 1\",\"rcas\":\"RCAS\",\"on\":\"开启\",\"off\":\"关闭\",\"default\":\"默认\",\"vanilla\":\"原版\",\"folder\":\"文件夹\",\"Champagne\":\"香槟金\",\"Azure\":\"蔚蓝\",\"Crimson\":\"绯红\",\"Emerald\":\"翡翠绿\",\"Ultraviolet\":\"紫罗兰\",\"Sunset\":\"落日\",\"Sakura\":\"樱花\",\"Ghost\":\"幽灵白\",\"Graphite\":\"石墨灰\",\"Christmas\":\"圣诞节\",\"Halloween\":\"万圣节\",\"Midnight\":\"午夜\",\"Northern Lights\":\"北极光\",\"Waves\":\"波浪\",\"Gradient\":\"渐变\",\"Solid\":\"纯色\",\"Aurora\":\"极光\",\"Starfield\":\"星空\",\"Particles\":\"粒子\",\"Plasma\":\"等离子\",\"Neon Grid\":\"霓虹网格\",\"Custom wallpaper\":\"自定义壁纸\",\"Off\":\"关闭\",\"Banner\":\"横幅\",\"Full screen\":\"全屏\"})[v]||v;"
+  R"ZH(const replyText=new Map([
+["file not available", "文件不可用"],
+["设置中已关闭实时串流", "设置中已关闭实时串流"],
+["malformed request", "请求格式不正确"],
+["qr unavailable", "无法获取二维码"],
+["no cover", "暂无封面"],
+["Choose a JPEG under 4 MB.", "请选择小于 4 MB 的 JPEG 图片。"],
+["Choose a JPEG up to 2048 × 1200.", "JPEG 图片尺寸不能超过 2048 × 1200。"],
+["This JPEG could not be read.", "无法读取此 JPEG 图片。"],
+["Could not save wallpaper.", "无法保存壁纸。"],
+["bad cover request", "封面请求格式错误"],
+["invalid cover image", "封面图片无效"],
+["invalid game", "游戏无效"],
+["Use the Tiramisu dashboard to start downloads", "请从 Tiramisu 管理页发起下载"],
+["Invalid download request", "下载请求无效"],
+["Provide an HTTP or HTTPS URL", "请输入 HTTP 或 HTTPS 地址"],
+["Invalid download URL", "下载地址无效"],
+["Enter a valid game name", "请输入有效的游戏名称"],
+["Another URL download is active", "已有链接下载任务正在进行"],
+["Could not start download", "无法开始下载"],
+["Downloading ", "正在下载"],
+["URL download requires Xbox UWP host", "通过链接下载需要 Xbox UWP 客户端"],
+["no active steam qr", "没有可用的 Steam 二维码"],
+["qr encode error", "二维码编码失败"],
+["Invalid Steam App ID", "Steam 应用 ID 无效"],
+["live streaming needs the console host", "实时串流需要主机客户端"],
+["Invalid USB install request", "USB 安装请求无效"],
+["Missing USB item id", "缺少 USB 项目编号"],
+["USB item not found; rescan drives", "未找到 USB 项目，请重新扫描设备"],
+["Enter a valid target game name", "请输入有效的目标游戏名称"],
+["Another USB install is already running", "已有 USB 安装任务正在进行"],
+["update not downloaded yet", "尚未下载更新"],
+["no certificate downloaded", "尚未下载证书"],
+["cannot create backup zip", "无法创建备份压缩包"],
+["backup finalize failed", "无法完成备份"],
+["incomplete backup upload", "备份上传不完整"],
+["cannot create debug zip", "无法创建诊断包"],
+["debug finalize failed", "无法完成诊断包打包"],
+["invalid game name", "游戏名称无效"],
+["game not found", "未找到游戏"],
+["not found", "未找到"],
+["delete failed", "删除失败"],
+["Invalid game name", "游戏名称无效"],
+["Game not found", "未找到游戏"],
+["Invalid or oversized settings file", "设置文件无效或超过大小限制"],
+["missing or invalid mod zip upload", "缺少模组压缩包或压缩包无效"],
+["incomplete zip upload", "ZIP 上传不完整"],
+["invalid mod or rel path", "模组或相对路径无效"],
+["could not create mod directory", "无法创建模组目录"],
+["incomplete mod file", "模组文件不完整"],
+["bad body", "请求内容有误"],
+["invalid profile name", "配置名称无效"],
+["invalid usb mod install request", "USB 模组安装请求无效"],
+["missing USB item id", "缺少 USB 项目编号"],
+["USB item not directly readable", "无法直接读取 USB 项目"],
+["invalid mod name", "模组名称无效"],
+["unknown mod route", "未知的模组操作"],
+["invalid exe path", "程序路径无效"],
+["invalid batch upload request", "批量上传请求无效"],
+["invalid game or mod name", "游戏或模组名称无效"],
+["bad zip name", "ZIP 名称无效"],
+["bad zip game name", "压缩包内的游戏名称无效"],
+["invalid game or rel path", "游戏或相对路径无效"],
+["missing name or game+rel", "缺少文件名或游戏名和相对路径"],
+["could not preallocate staged file", "无法为临时文件分配空间"],
+["unknown upload_id", "上传编号无效"],
+["chunk out of bounds", "分块超出文件范围"],
+["chunk write failed", "分块写入失败"],
+["missing upload chunks", "上传缺少部分分块"],
+["staged file size mismatch", "临时文件大小不符"],
+["extracted: ", "已解压"],
+["extract failed: ", "解压失败"],
+["could not commit chunked file", "无法保存分块上传的文件"],
+["already uploading", "正在上传，请稍候"],
+["incomplete file", "文件不完整"],
+["bad name", "名称无效"],
+["incomplete", "未完成"],
+["extract failed", "解压失败"],
+["drop a game folder or upload a .zip", "请拖入游戏文件夹或上传 ZIP"],
+["Invalid settings request", "设置请求无效"],
+["Invalid settings object", "设置对象无效"],
+["Could not save settings", "无法保存设置"],
+["Cancellation requested", "已请求取消"],
+["Install requested", "已提交安装请求"],
+["No cancellable download", "没有可取消的下载任务"],
+["Could not queue install", "无法将安装任务加入队列"],
+["Saved. Settings apply on the next launch.", "已保存，将在下次启动时生效。"],
+["Could not write game settings", "无法保存游戏设置"],
+["not a valid zip archive", "无效的 ZIP 压缩包"],
+["empty zip archive", "ZIP 压缩包为空"],
+["zip contains unsafe path entry", "ZIP 中含有不安全的路径"],
+["failed to create mod directory", "无法创建模组目录"],
+["source directory not readable", "无法读取源目录"],
+["Failed to fetch", "网络连接失败"],
+["not a valid zip", "无效的 ZIP 文件"],
+["archive does not fit in available storage or contains an unreadable entry", "存储空间不足或压缩包包含无法读取的条目"],
+["archive contains an unreadable or unsupported entry", "压缩包包含无法读取或不支持的条目"]
+]);
+function zhReply(text){
+ if(!text)return '';
+ if(replyText.has(text))return replyText.get(text);
+ return String(text).replace(/^Downloading (.+) on Xbox$/,'正在 Xbox 上下载 $1')
+ .replace(/^Downloading (.+) from USB$/,'正在从 USB 下载 $1')
+ .replace(/^extracted: (.+) — ([0-9]+) files[.] Hit Launch, then look at the TV[.]$/,'已解压 $1（$2 个文件）。选择启动后请查看电视。')
+ .replace(/^installed '(.+)' [(]([0-9]+) file[(]s[)], ([0-9]+) failed[)]$/,'已安装 $1（$2 个文件，$3 个失败）')
+ .replace(/^extract failed: /,'解压失败：');
+}
+)ZH"
   "const E=id=>document.getElementById(id);"
   "function setLog(s){E('log').textContent=s;}"
   "function safeRel(p){return (p||'').replace(/\\\\/g,'/').split('/').filter(Boolean).join('/');}"
@@ -169,7 +277,7 @@ dialog::backdrop { background: #080b08d9; }
   "x.onerror=()=>rej(new Error('网络错误'));x.ontimeout=()=>rej(new Error('上传超时'));"
   "x.send(blob);});}"
   "async function sendWithRetry(method,url,blob,onProg){let lastErr;"
-  "for(let a=0;a<4;a++){try{const r=await xhrSend(method,url,blob,onProg);if(r.ok)return r;lastErr=new Error('HTTP '+r.status+': '+r.text);}catch(e){lastErr=e;}"
+  "for(let a=0;a<4;a++){try{const r=await xhrSend(method,url,blob,onProg);if(r.ok)return r;lastErr=new Error('HTTP '+r.status+': '+zhReply(r.text));}catch(e){lastErr=e;}"
   "await new Promise(r=>setTimeout(r,350*(a+1)));}throw lastErr;}"
   "function putWithRetry(url,blob,onProg){return sendWithRetry('PUT',url,blob,onProg);}"
   "function fmtEta(remBytes,bps){if(!bps||bps<1024||remBytes<=0)return '';const s=Math.ceil(remBytes/bps);"
@@ -258,13 +366,13 @@ dialog::backdrop { background: #080b08d9; }
   "r=await uploadChunked(iurl,f,(ld,tot)=>showProg(ld,tot,false));"
   "}else{r=await putWithRetry('/upload/'+encodeURIComponent(fname),f,(ld,tot)=>showProg(ld,tot,false));}"
   "const sec=Math.max(0.1,(Date.now()-t0)/1000);"
-  "E('fill').style.width='100%';setLog((r.text||'解压完成！')+' ('+(f.size/1048576/sec).toFixed(1)+' MB/s)');refresh();"
+  "E('fill').style.width='100%';setLog((zhReply(r.text)||'解压完成！')+' ('+(f.size/1048576/sec).toFixed(1)+' MB/s)');refresh();"
   "}catch(e){setLog('上传失败：'+e.message);}finally{uploadBusy=false;}}"
   "async function downloadFromUrl(){const u=(E('dlurl').value||'').trim();if(!u)return;"
   "let g=(E('gname').value||'').trim();"
   "setLog('正在让 Xbox 直接下载…');E('fill').style.width='5%';"
   "try{const r=await fetch('/api/download-url',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u,game:g})});"
-  "setLog(await r.text());if(r.ok)hadDownload=true;else E('fill').style.width='0%';}"
+  "setLog(zhReply(await r.text()));if(r.ok)hadDownload=true;else E('fill').style.width='0%';}"
   "catch(e){E('fill').style.width='0%';setLog('无法连接 Xbox：'+e.message);}}"
   "async function walkDirHandle(dh,prefix,out){for await(const [nm,h] of dh.entries()){"
   "if(h.kind==='file'){out.push({file:await h.getFile(),rel:prefix+nm,stripFirst:false});}"
@@ -304,8 +412,8 @@ dialog::backdrop { background: #080b08d9; }
   "{E('supstat').textContent='已取消恢复，保留本机存档。';return;}"
   "E('supstat').textContent='正在创建快照并恢复存档…';"
   "r=await xhrSend('PUT','/api/restore-saves?confirm=1',f);}"
-  "if(!r.ok)throw new Error('HTTP '+r.status+': '+r.text);"
-  "E('supstat').textContent='恢复完成：'+r.text;loadSettings();}"
+  "if(!r.ok)throw new Error('HTTP '+r.status+': '+zhReply(r.text));"
+  "E('supstat').textContent='已恢复 '+JSON.parse(r.text).restored+' 个文件';loadSettings();}"
   "catch(err){E('supstat').textContent='恢复失败：'+err.message;}};"
   "async function walkEntry(ent,prefix,stripTop,out){if(!ent)return;if(ent.isFile){"
   "try{const f=await new Promise((res,rej)=>{ent.file(res,rej);});out.push({file:f,rel:prefix+f.name,stripFirst:stripTop});}catch{}"
@@ -336,10 +444,10 @@ dialog::backdrop { background: #080b08d9; }
   "async function delGame(n){if(!confirm('确定删除 '+n+'?'))return;try{await sendWithRetry('DELETE','/api/game/'+encodeURIComponent(n),'',null);refresh();}catch(e){setLog('删除失败：'+e.message);}}"
   "let profileGame='';"
   "async function editGameProfile(name){try{const r=await fetch('/api/game-profile/'+encodeURIComponent(name));"
-  "if(!r.ok)throw Error(await r.text());profileGame=name;E('profileTitle').textContent=name+' 的设置';"
+  "if(!r.ok)throw Error(zhReply(await r.text()));profileGame=name;E('profileTitle').textContent=name+' 的设置';"
   "E('profileText').value=await r.text();E('profileResult').textContent='';E('profileEdit').showModal();}catch(e){setLog(e.message);}}"
   "async function saveGameProfile(){try{const r=await fetch('/api/game-profile/'+encodeURIComponent(profileGame),{method:'PUT',body:E('profileText').value});"
-  "E('profileResult').textContent=await r.text();}catch(e){E('profileResult').textContent=e.message;}}"
+  "E('profileResult').textContent=zhReply(await r.text());}catch(e){E('profileResult').textContent=e.message;}}"
   "let modsGame='',modsState=null,usbModCandidates=[];"
   "async function openModsDialog(name){modsGame=name;E('modsTitle').textContent=name+' — 模组管理';"
   "E('modsStatus').textContent='正在加载模组…';E('modsEdit').showModal();await Promise.all([reloadModsState(),loadUsbModsList()]);}"
@@ -354,7 +462,7 @@ dialog::backdrop { background: #080b08d9; }
   "async function installUsbMod(id,label){if(!modsGame)return;const nm=(E('newModName').value||'').trim()||label.replace(/\\.zip$/i,'');"
   "E('modsStatus').textContent='正在安装 '+nm+'，来源为 USB…';"
   "try{const r=await fetch('/api/mods/'+encodeURIComponent(modsGame)+'/install-usb',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,mod:nm})});"
-  "const j=await r.json();E('modsStatus').textContent=j.note||j.error||('HTTP '+r.status);if(j.state){modsState=j.state;renderModsModal();refresh();}E('newModName').value='';"
+  "const j=await r.json();E('modsStatus').textContent=zhReply(j.note||j.error)||('HTTP '+r.status);if(j.state){modsState=j.state;renderModsModal();refresh();}E('newModName').value='';"
   "}catch(e){E('modsStatus').textContent='USB 模组错误：'+e.message;}}"
   "async function reloadModsState(){if(!modsGame)return;try{const r=await fetch('/api/mods/'+encodeURIComponent(modsGame));"
   "if(!r.ok)throw Error('HTTP '+r.status);modsState=await r.json();renderModsModal();}catch(e){E('modsStatus').textContent=e.message;}}"
@@ -401,7 +509,7 @@ dialog::backdrop { background: #080b08d9; }
   "}else{const u='/api/mods/'+encodeURIComponent(modsGame)+'/upload-zip?mod='+encodeURIComponent(nm);"
   "const xr=await sendWithRetry('POST',u,f,(ld,tot)=>{const pct=tot?Math.round(ld/tot*100):0;E('modsStatus').textContent='正在上传 '+nm+' ('+pct+'%)...';});"
   "r={ok:xr.ok,status:xr.status};j=JSON.parse(xr.text||'{}');}"
-  "E('modsStatus').textContent=j.note||j.error||('HTTP '+r.status);if(j.state){modsState=j.state;renderModsModal();refresh();}else{await reloadModsState();refresh();}E('newModName').value='';"
+  "E('modsStatus').textContent=zhReply(j.note||j.error)||('HTTP '+r.status);if(j.state){modsState=j.state;renderModsModal();refresh();}else{await reloadModsState();refresh();}E('newModName').value='';"
   "}catch(err){E('modsStatus').textContent='模组 ZIP 安装失败：'+err.message;}}"
   "async function installModLooseEntries(entries,defName){if(!entries.length||!modsGame)return;"
   "let nm=(E('newModName').value||'').trim();"
@@ -412,7 +520,7 @@ dialog::backdrop { background: #080b08d9; }
   "if(!rel)continue;++done;"
   "E('modsStatus').textContent='正在上传 '+rel+' ('+done+'/'+total+')...';"
   "const r=await fetch('/api/mods/'+encodeURIComponent(modsGame)+'/upload?mod='+encodeURIComponent(nm)+'&rel='+encodeURIComponent(rel),{method:'POST',body:it.file});"
-  "if(!r.ok)throw new Error(await r.text()||('HTTP '+r.status));}"
+  "if(!r.ok)throw new Error(zhReply(await r.text())||('HTTP '+r.status));}"
   "E('modsStatus').textContent='已安装 '+done+' 个文件至 '+nm;E('newModName').value='';await reloadModsState();refresh();"
   "}catch(err){E('modsStatus').textContent='模组上传失败：'+err.message;}}"
   "E('fmodzip').onchange=async e=>{const f=e.target.files[0];e.target.value='';await installModZip(f,false);};"
@@ -475,7 +583,7 @@ dialog::backdrop { background: #080b08d9; }
   "async function installFromUsb(id,name){if(!id)return;const custom=(E('gname').value||'').trim();"
   "const tgt=custom||name;setLog('正在安装 '+tgt+'，正在从 USB 复制到 Xbox 固态硬盘…');E('fill').style.width='4%';"
   "try{const r=await fetch('/api/usb/install',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,name:custom})});"
-  "setLog(await r.text());if(r.ok)hadDownload=true;else E('fill').style.width='0%';"
+  "setLog(zhReply(await r.text()));if(r.ok)hadDownload=true;else E('fill').style.width='0%';"
   "}catch(e){E('fill').style.width='0%';setLog('USB 安装错误：'+e.message);}}"
   "async function refreshStorage(){try{const r=await fetch('/api/storage');"
   "if(!r.ok)throw Error(r.status);const s=await r.json(),v=s.volumes||[],ins=s.internal||{};"
@@ -500,7 +608,7 @@ dialog::backdrop { background: #080b08d9; }
   "if(s.control_code&&E('ctrlLink'))E('ctrlLink').href='/controls?pin='+encodeURIComponent(s.control_code);"
   "if(s.download_phase){const pct=s.download_total?Math.min(99,s.download_done/s.download_total*100):5;"
   "E('fill').style.width=pct+'%';setLog(s.download_phase+' · '+(s.download_done/1048576).toFixed(1)+' MB');}"
-  "else if(hadDownload){E('fill').style.width=s.last_error?'0%':'100%';setLog(s.last_error||s.last_upload||'下载完成');refresh();}"
+  "else if(hadDownload){E('fill').style.width=s.last_error?'0%':'100%';setLog(zhReply(s.last_error||s.last_upload)||'下载完成');refresh();}"
   "else if(s.upload_total>0&&s.upload_done<s.upload_total){E('fill').style.width=Math.min(99,(s.upload_done/s.upload_total)*100)+'%';}"
   "hadDownload=!!s.download_phase;}catch{E('runpill').textContent='Xbox 未连接';E('lastlaunch').textContent='';}}"
   "let steamLibrary=[],steamSignedIn=false,steamStoreItems=[],steamStoreQuery='',steamStoreErr='',steamSearchSeq=0,steamSearchTimer=null,steamSearching=false;"
@@ -543,7 +651,7 @@ dialog::backdrop { background: #080b08d9; }
   "async function startSteamQr(){await fetch('/api/steam/qr',{method:'POST'});setTimeout(loadSteam,1200);}"
   "async function refreshSteam(){await fetch('/api/steam/refresh',{method:'POST'});setTimeout(loadSteam,1200);}"
   "async function steamSignOut(){await fetch('/api/steam/signout',{method:'POST'});loadSteam();}"
-  "async function steamJob(id,action){try{const r=await fetch('/api/steam/'+action+'/'+id,{method:'POST'});setLog(await r.text());loadSteam();}catch(e){setLog(e.message);}}"
+  "async function steamJob(id,action){try{const r=await fetch('/api/steam/'+action+'/'+id,{method:'POST'});setLog(zhReply(await r.text()));loadSteam();}catch(e){setLog(e.message);}}"
   "function dlSteam(id){steamJob(id,'download');}"
   "function cancelSteam(id){steamJob(id,'cancel');}"
   "async function loadLogs(){try{E('logs').textContent=await(await fetch('/api/logs')).text();}catch{}}"
@@ -616,7 +724,7 @@ dialog::backdrop { background: #080b08d9; }
   "return '<div class=setrow><label for=set_'+k+'>'+lab+'</label><input id=set_'+k+' type='+(ty==='int'?'number':'text')+' value=\"'+esc(String(v==null?'':v))+'\"></div>';}).join('');}"
   "async function uploadWallpaper(input){const file=input.files[0];if(!file)return;"
   "let message='请在背景中选择自定义壁纸以使用此图片。';"
-  "try{const r=await fetch('/api/wallpaper',{method:'PUT',body:file});if(!r.ok)message=await r.text();}"
+  "try{const r=await fetch('/api/wallpaper',{method:'PUT',body:file});if(!r.ok)message=zhReply(await r.text());}"
   "catch(e){message=e.message;}E('setstat').textContent=message;input.value='';}"
   "async function saveSettings(){const p={};SET_DEFS.forEach(d=>{const k=d[0],ty=d[2];const el=E('set_'+k);if(!el||ty==='readonly')return;"
   "if(ty==='bool')p[k]=el.value==='1';else if(ty==='int'){if(el.value!=='')p[k]=Number(el.value);}else p[k]=el.value;});"

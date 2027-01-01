@@ -1089,22 +1089,22 @@ void rescan_games(const char* reason) {
   longan::scan_games_root(g_games, g_portal_games_dir, 0, prev_choice);
   // Dev Mode D: drive (issue #21): the install root may be D:, but games
   // already on U: stay visible -- scan the local root as well. D: games
-  // get a "D: - Dev" label so the user can tell where a game lives.
+  // get a "D: 开发者驱动器" label so the user can tell where a game lives.
   if (!g_local_games_dir.empty() && g_local_games_dir != g_games_dir) {
     const size_t before = g_games.size();
     longan::scan_games_root(g_games, g_local_games_dir, 0, prev_choice);
     for (size_t i = before; i < g_games.size(); ++i)
-      g_games[i].source_label = "U: - Local";
+      g_games[i].source_label = "U: 本地存储";
   }
   if (!g_dev_games_dir.empty() && g_dev_games_dir != g_games_dir) {
     const size_t before = g_games.size();
     longan::scan_games_root(g_games, g_dev_games_dir, 0, prev_choice);
     for (size_t i = before; i < g_games.size(); ++i)
-      g_games[i].source_label = "D: - Dev";
+      g_games[i].source_label = "D: 开发者驱动器";
   }
   if (!g_dev_games_dir.empty() && g_games_dir == g_dev_games_dir) {
     for (auto& ge : g_games)
-      if (longan::under_dev_drive(ge.dir)) ge.source_label = "D: - Dev";
+      if (longan::under_dev_drive(ge.dir)) ge.source_label = "D: 开发者驱动器";
   }
   if (!g_package_games_dir.empty() && g_package_games_dir != g_games_dir)
     longan::scan_games_root(g_games, g_package_games_dir, 0, prev_choice);
@@ -1173,7 +1173,7 @@ void rescan_games(const char* reason) {
         ge.win32_readable = false;
         ge.usb_id = item.id;
         ge.source_label = std::string("USB") + (drive_tag ? (" " + std::string(1, drive_tag) + ":") : "") +
-                          (volume.fs.empty() ? " · Broker" : (" · " + volume.fs));
+                          (volume.fs.empty() ? " · 需先复制" : (" · " + volume.fs));
         g_games.push_back(std::move(ge));
       }
     }
@@ -2250,7 +2250,7 @@ void run_guest_trapped(trt_image* img, char* detail, size_t cap) {
         trt_telemetry_last_guest_dbg(), trt_telemetry_last_api());
     snprintf(detail, cap, "%s", enriched.c_str());
     if (g_exit_code == 127) {
-      longan::log_line("exit-127: " + enriched);
+      longan::log_line(("exit-127: " + enriched).c_str());
     }
   } else {
     checkpoint_outcome(longan::launch_outcome::guest_fault, g_raise_code);
@@ -2788,7 +2788,7 @@ guest_run_result run_game(const std::string& name, const std::string& exe,
   // translated into registered graphics/audio/middleware bridges. Runtime
   // search paths are installed before preflight and the first import bind.
   char status_synth[256];
-  snprintf(status_synth, sizeof(status_synth), "Provisioning: %s (%s / %s)",
+  snprintf(status_synth, sizeof(status_synth), "正在准备：%s (%s / %s)",
            name.c_str(), trt_graphics_api_name(synth_prof.preferred_gfx),
            trt_audio_middleware_name(synth_prof.preferred_audio));
   set_guest_status(status_synth);
@@ -2844,10 +2844,10 @@ guest_run_result run_game(const std::string& name, const std::string& exe,
     const int blockers = trt_engine_launch_preflight(&synth_prof, &caps, &pre);
     char pl[640];
     if (blockers > 0) {
-      snprintf(pl, sizeof(pl), "Preflight: %d blocker(s) - %s", blockers,
-               pre.lines.empty() ? "see log" : pre.lines[0].c_str());
+      snprintf(pl, sizeof(pl), "启动前检查发现 %d 项问题：%s", blockers,
+               pre.lines.empty() ? "请查看日志" : pre.lines[0].c_str());
     } else {
-      snprintf(pl, sizeof(pl), "Preflight: no known blocker (%s / %s)",
+      snprintf(pl, sizeof(pl), "启动前检查未发现已知问题 (%s / %s)",
                trt_graphics_api_name(synth_prof.preferred_gfx),
                trt_audio_middleware_name(synth_prof.preferred_audio));
     }
@@ -5007,7 +5007,7 @@ struct tiramisu_host
       // The host died with the game: decide the support status now, from
       // the same evidence remember_launch_failure would have used.
       const longan::launch_support_evidence ev =
-          support_evidence_for(failure.game, failure.code);
+          support_evidence_for(failure.game, failure.code, failure.detail);
       failure.support = longan::launch_support_decide(ev);
       failure.support_why = longan::launch_support_line(failure.support, ev);
       if (longan::trt_settings_crash_report())
@@ -5027,7 +5027,7 @@ struct tiramisu_host
         // A record written before the support status landed: re-derive
         // it from the evidence we can still gather.
         const longan::launch_support_evidence ev =
-            support_evidence_for(failure.game, failure.code);
+            support_evidence_for(failure.game, failure.code, failure.detail);
         const longan::launch_support_status status =
             longan::launch_support_decide(ev);
         support_why = longan::launch_support_line(status, ev);
@@ -7382,7 +7382,7 @@ struct tiramisu_host
                   force_kill_guest("join timeout");
                 }
               }
-              set_guest_status("running " + ge.name + "…");
+              set_guest_status("正在运行 " + ge.name + "…");
               g_guest_input_mode =
                   request.safe_mode
                       ? longan::guest_input_mode::automatic
