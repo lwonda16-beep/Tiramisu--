@@ -14,6 +14,10 @@ void trt_va_notify_protect(void* base, size_t size, u32 win32_prot,
                            u32* prev_prot_out);
 int trt_va_mark_pending_rx(void* base, size_t size, u32* prev_prot_out);
 int trt_va_try_promote_rx(u64 fault_addr);
+int trt_va_try_demote_rw(u64 fault_addr);
+int trt_va_try_demote_rw_at(u64 fault_addr, u64 fault_rip);
+void trt_va_wx_stats(u64* promote_count, u64* demote_count,
+                     u64* thrash_count);
 
 typedef void* (*trt_vmem_reserve_fn)(size_t bytes, u64 preferred_base);
 typedef int   (*trt_vmem_commit_fn)(void* base, size_t bytes, unsigned prot);

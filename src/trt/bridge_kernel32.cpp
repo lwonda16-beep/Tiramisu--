@@ -9,7 +9,9 @@
 #  include <intrin.h>
 #else
 #  include <pthread.h>
+#  include <sched.h>
 #endif
+#include <chrono>
 #include "iso.h"
 #include "vfs_remote.h"
 #include <algorithm>
@@ -332,6 +334,20 @@ struct va_extent {
   u32 prot;   // Win32 PAGE_*
   bool pending_rx;
   va_backing backing = va_backing::eager;
+  // W^X JIT write-back demotion: true ONLY when the guest requested RWX
+  // (PAGE_EXECUTE_READWRITE / PAGE_EXECUTE_WRITECOPY) and the host forced
+  // two-phase W^X fallback. Preserved across splits/merges and RX<->RW
+  // transitions; cleared on explicit VirtualProtect, decommit, or release.
+  // Never set for genuine RX/RO/NOACCESS pages so real AVs stay unhandled.
+  bool jit_rwx = false;
+};
+
+struct wx_page_stat {
+  uintptr_t page = 0;
+  u64 window_start_ms = 0;
+  u32 window_flips = 0;
+  u32 total_flips = 0;
+  u64 last_log_ms = 0;
 };
 struct va_region {
   uintptr_t base;
@@ -343,6 +359,120 @@ struct va_region {
 std::mutex g_va_mu;
 std::vector<va_region> g_va;
 std::vector<va_extent> g_extra_pending_rx;
+std::vector<wx_page_stat> g_wx_page_stats;
+std::atomic<u64> g_wx_promote_count{0};
+std::atomic<u64> g_wx_demote_count{0};
+std::atomic<u64> g_wx_thrash_count{0};
+
+u64 wx_now_ms() {
+  using namespace std::chrono;
+  return (u64)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+void wx_clear_stats_locked(uintptr_t s, uintptr_t e) {
+  g_wx_page_stats.erase(
+      std::remove_if(g_wx_page_stats.begin(), g_wx_page_stats.end(),
+                     [s, e](const wx_page_stat& st) {
+                       return st.page >= s && st.page < e;
+                     }),
+      g_wx_page_stats.end());
+}
+
+void va_extra_split_and_set_locked(uintptr_t s, uintptr_t e, u32 new_prot,
+                                   int pending_rx, int jit_rwx) {
+  if (s >= e) return;
+  std::vector<va_extent> next;
+  next.reserve(g_extra_pending_rx.size() + 2);
+  for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
+    const va_extent& ex = g_extra_pending_rx[i];
+    const uintptr_t ex_end = ex.start + ex.size;
+    if (ex_end <= s || ex.start >= e) {
+      next.push_back(ex);
+      continue;
+    }
+    if (ex.start < s) {
+      next.push_back({ex.start, s - ex.start, ex.state, ex.prot, ex.pending_rx,
+                      ex.backing, ex.jit_rwx});
+    }
+    const uintptr_t ms = (ex.start > s) ? ex.start : s;
+    const uintptr_t me = (ex_end < e) ? ex_end : e;
+    if (ms < me) {
+      const bool n_prx = (pending_rx >= 0) ? (pending_rx != 0) : ex.pending_rx;
+      const bool n_jit = (jit_rwx >= 0) ? (jit_rwx != 0) : ex.jit_rwx;
+      const u32 n_prot = (new_prot != 0xFFFFFFFFu) ? (new_prot & 0xFFu) : ex.prot;
+      if (n_prx || n_jit) {
+        next.push_back({ms, me - ms, ex.state, n_prot, n_prx, ex.backing, n_jit});
+      }
+    }
+    if (ex_end > e) {
+      next.push_back({e, ex_end - e, ex.state, ex.prot, ex.pending_rx,
+                      ex.backing, ex.jit_rwx});
+    }
+  }
+  g_extra_pending_rx.swap(next);
+}
+
+// Records a W^X flip on 4KB page 'page' under g_va_mu. Returns true if the
+// page is thrashing (>= 64 flips within 100 ms) so the caller can apply
+// backoff and rate-limited logging after releasing g_va_mu.
+bool wx_record_flip_locked(uintptr_t page, u32* window_flips_out,
+                           bool* should_log_thrash_out) {
+  constexpr u64 kWindowMs = 100;
+  constexpr u32 kThrashFlips = 64;
+  constexpr u64 kLogCooldownMs = 1000;
+  constexpr size_t kMaxTrackedPages = 512;
+  const u64 now = wx_now_ms();
+
+  wx_page_stat* st = nullptr;
+  for (size_t i = 0; i < g_wx_page_stats.size(); ++i) {
+    if (g_wx_page_stats[i].page == page) {
+      st = &g_wx_page_stats[i];
+      break;
+    }
+  }
+  if (!st) {
+    if (g_wx_page_stats.size() >= kMaxTrackedPages) {
+      size_t oldest = 0;
+      for (size_t i = 1; i < g_wx_page_stats.size(); ++i) {
+        if (g_wx_page_stats[i].window_start_ms < g_wx_page_stats[oldest].window_start_ms)
+          oldest = i;
+      }
+      g_wx_page_stats[oldest] = wx_page_stat{page, now, 0, 0, 0};
+      st = &g_wx_page_stats[oldest];
+    } else {
+      g_wx_page_stats.push_back(wx_page_stat{page, now, 0, 0, 0});
+      st = &g_wx_page_stats.back();
+    }
+  }
+  if (now - st->window_start_ms >= kWindowMs) {
+    st->window_start_ms = now;
+    st->window_flips = 0;
+  }
+  ++st->window_flips;
+  ++st->total_flips;
+  if (window_flips_out) *window_flips_out = st->window_flips;
+  const bool thrashing = st->window_flips >= kThrashFlips;
+  if (should_log_thrash_out) {
+    if (thrashing && (st->last_log_ms == 0 || now - st->last_log_ms >= kLogCooldownMs)) {
+      st->last_log_ms = now;
+      *should_log_thrash_out = true;
+    } else {
+      *should_log_thrash_out = false;
+    }
+  }
+  return thrashing;
+}
+
+void wx_icache_flush(uintptr_t addr, size_t len) {
+#if defined(_WIN32)
+  ::FlushInstructionCache(::GetCurrentProcess(), (const void*)addr, (SIZE_T)len);
+#elif !defined(_MSC_VER)
+  __builtin___clear_cache((char*)addr, (char*)addr + len);
+#else
+  (void)addr;
+  (void)len;
+#endif
+}
 // Scratch for va_split_and_set_locked: reusing one vector avoids a heap
 // allocation per VA call (every VirtualAlloc/Free/Query ran one). Every
 // caller holds g_va_mu, so a single shared scratch is safe.
@@ -383,12 +513,13 @@ extern "C" void trt_va_forget_all(void) {
   std::lock_guard<std::mutex> lk(g_va_mu);
   g_va.clear();
   g_extra_pending_rx.clear();
+  g_wx_page_stats.clear();
   g_va_has_deferred_data.store(false);
 }
 
 void va_split_and_set_locked(va_region& r, uintptr_t s, uintptr_t e,
                              int new_state, u32 new_prot, int pending_rx,
-                             int backing = -1) {
+                             int backing = -1, int jit_rwx = -1) {
   const uintptr_t rend = r.base + r.size;
   if (s < r.base) s = r.base;
   if (e > rend) e = rend;
@@ -408,7 +539,8 @@ void va_split_and_set_locked(va_region& r, uintptr_t s, uintptr_t e,
       continue;
     }
     if (ex.start < s) {
-      next.push_back({ex.start, s - ex.start, ex.state, ex.prot, ex.pending_rx, ex.backing});
+      next.push_back({ex.start, s - ex.start, ex.state, ex.prot, ex.pending_rx,
+                      ex.backing, ex.jit_rwx});
     }
     const uintptr_t ms = (ex.start > s) ? ex.start : s;
     const uintptr_t me = (ex_end < e) ? ex_end : e;
@@ -420,10 +552,12 @@ void va_split_and_set_locked(va_region& r, uintptr_t s, uintptr_t e,
           (new_prot != 0xFFFFFFFFu) ? (new_prot & 0xFFu) : ex.prot,
           (pending_rx >= 0) ? (pending_rx != 0) : ex.pending_rx,
           backing >= 0 ? static_cast<va_backing>(backing) : ex.backing,
+          (jit_rwx >= 0) ? (jit_rwx != 0) : ex.jit_rwx,
       });
     }
     if (ex_end > e) {
-      next.push_back({e, ex_end - e, ex.state, ex.prot, ex.pending_rx, ex.backing});
+      next.push_back({e, ex_end - e, ex.state, ex.prot, ex.pending_rx,
+                      ex.backing, ex.jit_rwx});
     }
   }
   r.extents.clear();
@@ -432,7 +566,8 @@ void va_split_and_set_locked(va_region& r, uintptr_t s, uintptr_t e,
     if (!r.extents.empty()) {
       va_extent& back = r.extents.back();
       if (back.start + back.size == x.start && back.state == x.state &&
-          back.prot == x.prot && back.pending_rx == x.pending_rx && back.backing == x.backing) {
+          back.prot == x.prot && back.pending_rx == x.pending_rx &&
+          back.backing == x.backing && back.jit_rwx == x.jit_rwx) {
         back.size += x.size;
         continue;
       }
@@ -442,12 +577,14 @@ void va_split_and_set_locked(va_region& r, uintptr_t s, uintptr_t e,
 }
 
 void va_record_add(uintptr_t base, size_t size, u32 alloc_prot, u32 cur_prot,
-                   u32 state, bool pending_rx, va_backing backing = va_backing::eager) {
+                   u32 state, bool pending_rx,
+                   va_backing backing = va_backing::eager,
+                   bool jit_rwx = false) {
   std::lock_guard<std::mutex> lk(g_va_mu);
   if (backing == va_backing::deferred && g_va_split_scratch.capacity() < 1024) {
     g_va_split_scratch.reserve(1024);
   }
-  va_extent ex{base, size, state, cur_prot & 0xFFu, pending_rx, backing};
+  va_extent ex{base, size, state, cur_prot & 0xFFu, pending_rx, backing, jit_rwx};
   size_t free_idx = (size_t)-1;
   for (size_t i = 0; i < g_va.size(); ++i) {
     if (g_va[i].base == base) {
@@ -689,8 +826,23 @@ extern "C" void trt_va_notify_protect(void* base, size_t size, u32 win32_prot,
       if (const va_extent* ex = va_find_extent_locked(r, s))
         *prev_prot_out = ex->prot;
     }
-    va_split_and_set_locked(r, s, e, -1, win32_prot & 0xFFu, 0);
+    // Guest explicitly changed protection: disarm both pending_rx and jit_rwx
+    // so e.g. VirtualProtect(..., PAGE_EXECUTE_READ / PAGE_READONLY / NOACCESS)
+    // is honored strictly and faults reach guest SEH/VEH unchanged.
+    va_split_and_set_locked(r, s, e, -1, win32_prot & 0xFFu, 0, -1, 0);
+  } else {
+    if (prev_prot_out) {
+      for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
+        const va_extent& ex = g_extra_pending_rx[i];
+        if (s >= ex.start && s < ex.start + ex.size) {
+          *prev_prot_out = ex.prot;
+          break;
+        }
+      }
+    }
+    va_extra_split_and_set_locked(s, e, win32_prot & 0xFFu, 0, 0);
   }
+  wx_clear_stats_locked(s, e);
 }
 
 extern "C" int trt_va_mark_pending_rx(void* base, size_t size,
@@ -705,10 +857,21 @@ extern "C" int trt_va_mark_pending_rx(void* base, size_t size,
       if (const va_extent* ex = va_find_extent_locked(r, s))
         *prev_prot_out = ex->prot;
     }
-    va_split_and_set_locked(r, s, e, -1, 0x04u, 1);
+    va_split_and_set_locked(r, s, e, -1, 0x04u, 1, -1, 1);
     return 1;
   }
-  g_extra_pending_rx.push_back({s, e - s, 0x1000u, 0x04u, true});
+  if (prev_prot_out) {
+    for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
+      const va_extent& ex = g_extra_pending_rx[i];
+      if (s >= ex.start && s < ex.start + ex.size) {
+        *prev_prot_out = ex.prot;
+        break;
+      }
+    }
+  }
+  va_extra_split_and_set_locked(s, e, 0x04u, 0, 0);
+  g_extra_pending_rx.push_back(
+      {s, e - s, 0x1000u, 0x04u, true, va_backing::eager, true});
   return 1;
 }
 
@@ -786,58 +949,269 @@ extern "C" int trt_va_try_demand_commit(u64 fault_addr) {
   return 1;
 }
 
+namespace {
+thread_local uintptr_t t_wx_raced_page = 0;
+thread_local u32 t_wx_raced_count = 0;
+
+bool wx_allow_raced_retry(uintptr_t page) {
+  if (t_wx_raced_page == page) {
+    if (t_wx_raced_count >= 4) return false;
+    ++t_wx_raced_count;
+  } else {
+    t_wx_raced_page = page;
+    t_wx_raced_count = 1;
+  }
+  return true;
+}
+
+void wx_reset_raced_retry() {
+  t_wx_raced_page = 0;
+  t_wx_raced_count = 0;
+}
+
+void wx_yield_thread() {
+#if defined(_WIN32)
+  ::SwitchToThread();
+#else
+  sched_yield();
+#endif
+}
+}  // namespace
+
+// Thread-safe per-page W^X promotion (RW -> RX on execute fault).
+// Holds g_va_mu across the protection flip and extent update so concurrent
+// threads executing/writing the same 4KB page can never observe inverted
+// OS-vs-metadata state. Only promotes the single faulting 4KB page so other
+// pages in a multi-page JIT slab remain undisturbed.
 extern "C" int trt_va_try_promote_rx(u64 fault_addr) {
   const uintptr_t a = (uintptr_t)fault_addr;
-  uintptr_t prom_s = 0;
-  size_t prom_sz = 0;
+  const uintptr_t page = a & ~(uintptr_t)4095ULL;
+  const uintptr_t page_end = page + 4096ULL;
+  bool thrashing = false;
+  bool log_thrash = false;
+  u32 window_flips = 0;
+  bool raced_ok = false;
+  bool promoted = false;
   {
     std::lock_guard<std::mutex> lk(g_va_mu);
     const int idx = va_find_idx_locked(a);
+    const va_extent* ex = nullptr;
     if (idx >= 0) {
-      if (const va_extent* ex = va_find_extent_locked(g_va[(size_t)idx], a)) {
-        if (ex->pending_rx) {
-          prom_s = ex->start;
-          prom_sz = ex->size;
-        }
-      }
+      ex = va_find_extent_locked(g_va[(size_t)idx], a);
     } else {
       for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
-        const va_extent& ex = g_extra_pending_rx[i];
-        if (ex.pending_rx && a >= ex.start && a < ex.start + ex.size) {
-          prom_s = ex.start;
-          prom_sz = ex.size;
+        const va_extent& cand = g_extra_pending_rx[i];
+        if (a >= cand.start && a < cand.start + cand.size) {
+          ex = &cand;
           break;
         }
       }
     }
-  }
-  if (!prom_s || !prom_sz) return 0;
-  if (g_be.protect &&
-      g_be.protect((void*)prom_s, prom_sz, TRT_PROT_R | TRT_PROT_X) != 0) {
-    return 0;
-  }
-  {
-    std::lock_guard<std::mutex> lk(g_va_mu);
-    const int idx = va_find_idx_locked(prom_s);
-    if (idx >= 0) {
-      va_split_and_set_locked(g_va[(size_t)idx], prom_s, prom_s + prom_sz, -1,
-                              0x20u, 0);
-    }
-    for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
-      if (g_extra_pending_rx[i].start == prom_s &&
-          g_extra_pending_rx[i].size == prom_sz) {
-        g_extra_pending_rx[i].pending_rx = false;
-        g_extra_pending_rx[i].prot = 0x20u;
+    if (!ex || ex->state != 0x1000u) return 0;
+
+    // Raced-fault case: another thread already promoted this jit_rwx page to
+    // RX while our thread was entering the fault handler. Let our thread retry
+    // the instruction fetch (guarded against infinite retry).
+    if (!ex->pending_rx) {
+      if (ex->jit_rwx && ex->prot == 0x20u && wx_allow_raced_retry(page)) {
+        raced_ok = true;
+      } else {
+        return 0;
+      }
+    } else {
+      const bool is_jit = ex->jit_rwx;
+      if (g_be.protect &&
+          g_be.protect((void*)page, 4096ULL, TRT_PROT_R | TRT_PROT_X) != 0) {
+        return 0;
+      }
+      if (idx >= 0) {
+        va_split_and_set_locked(g_va[(size_t)idx], page, page_end, -1, 0x20u, 0,
+                                -1, -1);
+      } else {
+        va_extra_split_and_set_locked(page, page_end, 0x20u, 0, -1);
+      }
+      wx_icache_flush(page, 4096ULL);
+      promoted = true;
+      g_wx_promote_count.fetch_add(1, std::memory_order_relaxed);
+      if (is_jit) {
+        thrashing = wx_record_flip_locked(page, &window_flips, &log_thrash);
+        if (thrashing) {
+          g_wx_thrash_count.fetch_add(1, std::memory_order_relaxed);
+          // If the host actually allows RWX (e.g. non-ACG desktop), upgrade
+          // out of W^X ping-pong permanently.
+          if (g_be.protect &&
+              g_be.protect((void*)page, 4096ULL,
+                           TRT_PROT_R | TRT_PROT_W | TRT_PROT_X) == 0) {
+            if (idx >= 0) {
+              va_split_and_set_locked(g_va[(size_t)idx], page, page_end, -1,
+                                      0x40u, 0, -1, 0);
+            } else {
+              va_extra_split_and_set_locked(page, page_end, 0x40u, 0, 0);
+            }
+            thrashing = false;
+            log_thrash = false;
+          }
+        }
       }
     }
   }
-#if defined(_WIN32)
-  ::FlushInstructionCache(::GetCurrentProcess(), (const void*)prom_s,
-                          (SIZE_T)prom_sz);
-#elif !defined(_MSC_VER)
-  __builtin___clear_cache((char*)prom_s, (char*)prom_s + prom_sz);
-#endif
+  if (raced_ok) return 1;
+  if (!promoted) return 0;
+  wx_reset_raced_retry();
+  if (log_thrash) {
+    char msg[160];
+    snprintf(msg, sizeof(msg),
+             "[trt] W^X thrash on page %p (%u flips/100ms, promote RX); yielding",
+             (void*)page, (unsigned)window_flips);
+    trt_core_log(msg);
+  }
+  if (thrashing) wx_yield_thread();
   return 1;
+}
+
+// Thread-safe per-page W^X write-back demotion (RX -> RW on write fault).
+// Incremental JITs (Unity Mono/IL2CPP, LuaJIT, V8, HotSpot) pack multiple
+// functions/trampolines into one 4KB RWX page and patch call sites in place
+// without calling VirtualProtect. Only pages originally requested as RWX
+// (jit_rwx == true) are ever demoted; plain RX/RO/NOACCESS pages always
+// return 0 so real access violations reach the guest's SEH/VEH unchanged.
+//
+// Livelock guard: if fault_rip != 0 and lies on the SAME 4KB page as
+// fault_addr, a single instruction is trying to execute from and write to
+// the same virtual page simultaneously. Under single-mapping W^X that can
+// never retire without RWX; we attempt a one-time RWX upgrade and otherwise
+// fail visibly instead of livelocking forever.
+extern "C" int trt_va_try_demote_rw_at(u64 fault_addr, u64 fault_rip) {
+  const uintptr_t a = (uintptr_t)fault_addr;
+  const uintptr_t page = a & ~(uintptr_t)4095ULL;
+  const uintptr_t page_end = page + 4096ULL;
+  const bool same_page_self_write =
+      (fault_rip != 0) && (((uintptr_t)fault_rip & ~(uintptr_t)4095ULL) == page);
+  bool thrashing = false;
+  bool log_thrash = false;
+  bool log_self_write = false;
+  u32 window_flips = 0;
+  bool raced_ok = false;
+  bool demoted = false;
+  bool upgraded_rwx = false;
+  {
+    std::lock_guard<std::mutex> lk(g_va_mu);
+    const int idx = va_find_idx_locked(a);
+    const va_extent* ex = nullptr;
+    if (idx >= 0) {
+      ex = va_find_extent_locked(g_va[(size_t)idx], a);
+    } else {
+      for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
+        const va_extent& cand = g_extra_pending_rx[i];
+        if (a >= cand.start && a < cand.start + cand.size) {
+          ex = &cand;
+          break;
+        }
+      }
+    }
+    if (!ex || ex->state != 0x1000u || !ex->jit_rwx) return 0;
+
+    // Raced-fault case: another thread already demoted this jit_rwx page to
+    // RW while our thread was entering the fault handler.
+    if (ex->pending_rx && ex->prot == 0x04u) {
+      if (wx_allow_raced_retry(page)) {
+        raced_ok = true;
+      } else {
+        return 0;
+      }
+    } else if (!ex->pending_rx && ex->prot == 0x20u) {
+      if (same_page_self_write) {
+        // An instruction on page P writing to page P cannot retire under
+        // single-mapping W^X. Try direct RWX once; if sandbox denies, bail
+        // out visibly rather than spinning forever.
+        if (g_be.protect &&
+            g_be.protect((void*)page, 4096ULL,
+                         TRT_PROT_R | TRT_PROT_W | TRT_PROT_X) == 0) {
+          if (idx >= 0) {
+            va_split_and_set_locked(g_va[(size_t)idx], page, page_end, -1,
+                                    0x40u, 0, -1, 0);
+          } else {
+            va_extra_split_and_set_locked(page, page_end, 0x40u, 0, 0);
+          }
+          upgraded_rwx = true;
+        } else {
+          log_self_write = true;
+        }
+      } else {
+        if (g_be.protect &&
+            g_be.protect((void*)page, 4096ULL, TRT_PROT_R | TRT_PROT_W) != 0) {
+          return 0;
+        }
+        if (idx >= 0) {
+          va_split_and_set_locked(g_va[(size_t)idx], page, page_end, -1, 0x04u,
+                                  1, -1, -1);
+        } else {
+          va_extra_split_and_set_locked(page, page_end, 0x04u, 1, -1);
+        }
+        demoted = true;
+        thrashing = wx_record_flip_locked(page, &window_flips, &log_thrash);
+        if (thrashing) {
+          g_wx_thrash_count.fetch_add(1, std::memory_order_relaxed);
+          if (g_be.protect &&
+              g_be.protect((void*)page, 4096ULL,
+                           TRT_PROT_R | TRT_PROT_W | TRT_PROT_X) == 0) {
+            if (idx >= 0) {
+              va_split_and_set_locked(g_va[(size_t)idx], page, page_end, -1,
+                                      0x40u, 0, -1, 0);
+            } else {
+              va_extra_split_and_set_locked(page, page_end, 0x40u, 0, 0);
+            }
+            thrashing = false;
+            log_thrash = false;
+          }
+        }
+      }
+    } else {
+      return 0;
+    }
+  }
+  if (raced_ok || upgraded_rwx) return 1;
+  if (log_self_write) {
+    char msg[192];
+    snprintf(msg, sizeof(msg),
+             "[trt] W^X same-page self-write at rip=%p addr=%p cannot resolve without RWX (refusing to livelock)",
+             (void*)(uintptr_t)fault_rip, (void*)a);
+    trt_core_log(msg);
+    return 0;
+  }
+  if (!demoted) return 0;
+  wx_reset_raced_retry();
+  const u64 n = g_wx_demote_count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (n <= 4 || (n % 64) == 0) {
+    char msg[160];
+    snprintf(msg, sizeof(msg),
+             "[trt] W^X demote #%llu: page %p RX -> RW (re-arm pending_rx)",
+             (unsigned long long)n, (void*)page);
+    trt_core_log(msg);
+  }
+  if (log_thrash) {
+    char msg[160];
+    snprintf(msg, sizeof(msg),
+             "[trt] W^X thrash on page %p (%u flips/100ms, demote RW); yielding",
+             (void*)page, (unsigned)window_flips);
+    trt_core_log(msg);
+  }
+  if (thrashing) wx_yield_thread();
+  return 1;
+}
+
+extern "C" int trt_va_try_demote_rw(u64 fault_addr) {
+  return trt_va_try_demote_rw_at(fault_addr, 0);
+}
+
+extern "C" void trt_va_wx_stats(u64* promote_count, u64* demote_count,
+                                u64* thrash_count) {
+  if (promote_count)
+    *promote_count = g_wx_promote_count.load(std::memory_order_relaxed);
+  if (demote_count)
+    *demote_count = g_wx_demote_count.load(std::memory_order_relaxed);
+  if (thrash_count)
+    *thrash_count = g_wx_thrash_count.load(std::memory_order_relaxed);
 }
 
 // Write-watch (MEM_WRITE_WATCH / GetWriteWatch) — the bdwgc (Unity IL2CPP)
@@ -1170,7 +1544,8 @@ void* TRT_STDCALL trt_VirtualAlloc(void* addr, u64 bytes, u32 type, u32 prot) {
           trt_mem_budget_discharge_commit((u64)(fresh - still_fresh));
         va_split_and_set_locked(g_va[(size_t)idx], page, page + sz, 0x1000,
                                 eff_prot, pending_rx ? 1 : 0,
-                                static_cast<int>(va_backing::eager));
+                                static_cast<int>(va_backing::eager),
+                                pending_rx ? 1 : 0);
       } else {
         // region vanished mid-commit (released by another thread): the
         // host commit is orphaned — discharge the whole charge
@@ -1329,7 +1704,8 @@ void* TRT_STDCALL trt_VirtualAlloc(void* addr, u64 bytes, u32 type, u32 prot) {
       }
     }
   }
-  va_record_add((uintptr_t)p, sz, pclean, eff_prot, 0x1000u, pending_rx);
+  va_record_add((uintptr_t)p, sz, pclean, eff_prot, 0x1000u, pending_rx,
+                va_backing::eager, pending_rx);
   return p;
 }
 
@@ -1366,7 +1742,9 @@ int TRT_STDCALL trt_VirtualFree(void* addr, u64 bytes, u32 type) {
         if (s < e) {
           committed_here = va_committed_in_locked(r, s, e);
           va_split_and_set_locked(r, s, e, 0x2000, 0x01u, 0,
-                                  static_cast<int>(va_backing::eager));
+                                  static_cast<int>(va_backing::eager), 0);
+          va_extra_split_and_set_locked(s, e, 0x01u, 0, 0);
+          wx_clear_stats_locked(s, e);
         }
       }
     }
@@ -1394,6 +1772,10 @@ int TRT_STDCALL trt_VirtualFree(void* addr, u64 bytes, u32 type) {
           release_committed += (u64)ex.size;
       }
       release_va = (u64)g_va[(size_t)idx].size;  // the whole reservation goes
+      const uintptr_t rel_s = g_va[(size_t)idx].base;
+      const uintptr_t rel_e = rel_s + g_va[(size_t)idx].size;
+      va_extra_split_and_set_locked(rel_s, rel_e, 0x01u, 0, 0);
+      wx_clear_stats_locked(rel_s, rel_e);
       g_va[(size_t)idx].base = 0;
       g_va[(size_t)idx].extents.clear();
     }
@@ -1574,7 +1956,7 @@ int TRT_STDCALL trt_FlushInstructionCache(void* proc, const void* addr,
     const uintptr_t rs = raw & ~(uintptr_t)4095ULL;
     const size_t span = (size_t)((raw - rs) + (size ? size : 1ULL));
     const uintptr_t re = rs + ((span + 4095ULL) & ~(size_t)4095ULL);
-    struct span_pair { uintptr_t s, e; };
+    struct span_pair { uintptr_t s, e; bool in_va; };
     std::vector<span_pair> to_flip;
     {
       std::lock_guard<std::mutex> lk(g_va_mu);
@@ -1583,36 +1965,34 @@ int TRT_STDCALL trt_FlushInstructionCache(void* proc, const void* addr,
         if (!r.base || r.base + r.size <= rs || r.base >= re) continue;
         for (size_t j = 0; j < r.extents.size(); ++j) {
           const va_extent& ex = r.extents[j];
-          if (!ex.pending_rx) continue;
+          if (!ex.pending_rx || ex.state != 0x1000u) continue;
           const uintptr_t os = (ex.start > rs) ? ex.start : rs;
           const uintptr_t oe = ((ex.start + ex.size) < re) ? (ex.start + ex.size) : re;
-          if (os < oe) to_flip.push_back({os, oe});
+          if (os < oe) to_flip.push_back({os, oe, true});
         }
       }
       for (size_t i = 0; i < g_extra_pending_rx.size(); ++i) {
         const va_extent& ex = g_extra_pending_rx[i];
-        if (!ex.pending_rx) continue;
+        if (!ex.pending_rx || ex.state != 0x1000u) continue;
         const uintptr_t os = (ex.start > rs) ? ex.start : rs;
         const uintptr_t oe = ((ex.start + ex.size) < re) ? (ex.start + ex.size) : re;
-        if (os < oe) to_flip.push_back({os, oe});
+        if (os < oe) to_flip.push_back({os, oe, false});
       }
-    }
-    for (size_t i = 0; i < to_flip.size(); ++i) {
-      const uintptr_t s = to_flip[i].s;
-      const uintptr_t e = to_flip[i].e;
-      if (!g_be.protect ||
-          g_be.protect((void*)s, e - s, TRT_PROT_R | TRT_PROT_X) == 0) {
-        std::lock_guard<std::mutex> lk(g_va_mu);
-        const int idx = va_find_idx_locked(s);
-        if (idx >= 0) {
-          va_split_and_set_locked(g_va[(size_t)idx], s, e, -1, 0x20u, 0);
-        }
-        for (size_t k = 0; k < g_extra_pending_rx.size(); ++k) {
-          va_extent& ex = g_extra_pending_rx[k];
-          if (ex.pending_rx && s <= ex.start && e >= ex.start + ex.size) {
-            ex.pending_rx = false;
-            ex.prot = 0x20u;
+      for (size_t i = 0; i < to_flip.size(); ++i) {
+        const uintptr_t s = to_flip[i].s;
+        const uintptr_t e = to_flip[i].e;
+        if (!g_be.protect ||
+            g_be.protect((void*)s, e - s, TRT_PROT_R | TRT_PROT_X) == 0) {
+          if (to_flip[i].in_va) {
+            const int idx = va_find_idx_locked(s);
+            if (idx >= 0) {
+              va_split_and_set_locked(g_va[(size_t)idx], s, e, -1, 0x20u, 0,
+                                      -1, -1);
+            }
+          } else {
+            va_extra_split_and_set_locked(s, e, 0x20u, 0, -1);
           }
+          g_wx_promote_count.fetch_add(1, std::memory_order_relaxed);
         }
       }
     }
@@ -7902,7 +8282,10 @@ extern "C" int trt_dispatch_hw_fault(int sig, void* siginfo_v, void* uctx_v) {
   if (sig == SIGSEGV && si->si_code > 0) {
     const u64 error = (u64)uc->uc_mcontext.gregs[REG_ERR];
     const u32 access = (error & 16u) ? 8u : ((error & 2u) ? 1u : 0u);
-    if (trt_va_handle_deferred_data_fault((u64)(uintptr_t)si->si_addr, access)) return 1;
+    const u64 fault_addr = (u64)(uintptr_t)si->si_addr;
+    if (trt_va_handle_deferred_data_fault(fault_addr, access)) return 1;
+    if (access == 8u && trt_va_try_promote_rx(fault_addr)) return 1;
+    if (access == 1u && trt_va_try_demote_rw_at(fault_addr, rip)) return 1;
   }
   if (!is_guest_exec_pc(rip)) return 0;
 
@@ -8421,17 +8804,18 @@ extern "C" int TRT_STDCALL trt_dispatch_win32_exception(void* ep_v) {
   auto* ep = static_cast<PEXCEPTION_POINTERS>(ep_v);
   const auto* record = ep->ExceptionRecord;
   const auto* context = ep->ContextRecord;
-  if (!record || !is_guest_exec_pc((u64)(uintptr_t)record->ExceptionAddress))
-    return 0;
+  if (!record) return 0;
   const bool access_fault =
       context && record->ExceptionCode == 0xC0000005u && record->NumberParameters >= 2;
   const u32 access = access_fault ? static_cast<u32>(record->ExceptionInformation[0]) : 0;
   const u64 address = access_fault ? record->ExceptionInformation[1] : 0;
+  const u64 pc = context ? context->Rip : 0;
   if (access_fault && access <= 1 && trt_va_handle_deferred_data_fault(address, access))
     return -1;
   if (access_fault && access == 8 && trt_va_try_promote_rx(address)) return -1;
-
-  const u64 pc = context ? context->Rip : 0;
+  if (access_fault && access == 1 && trt_va_try_demote_rw_at(address, pc)) return -1;
+  if (!is_guest_exec_pc((u64)(uintptr_t)record->ExceptionAddress))
+    return 0;
   const u64 stack = context ? context->Rsp : 0;
   const int result = trt_run_guest_veh(ep_v);
   if (result != -1 || !access_fault || context->Rip != pc || context->Rsp != stack) {
