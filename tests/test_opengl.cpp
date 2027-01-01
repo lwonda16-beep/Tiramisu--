@@ -257,6 +257,139 @@ int main(int argc, char** argv) {
           "GLSL 430 CS binds image2D at register(u0)");
   }
 
+  // 1b. Love2D/Balatro idioms: mod() must be Euclidean, atan() overloaded.
+  {
+    const char* balatro = R"(
+      #version 300 es
+      precision mediump float;
+      uniform sampler2D u_tex;
+      varying vec2 v_uv;
+      void main() {
+        vec2 uv = v_uv * 2.0 - 1.0;
+        float ang = atan(uv.y, uv.x);
+        vec2 w = mod(uv + vec2(ang * 0.1), 1.0);
+        gl_FragColor = texture2D(u_tex, w) + vec4(mod(uv.x, 1.0));
+      }
+    )";
+    glsl_compile_result r = glsl_to_hlsl(balatro, (u32)strlen(balatro),
+                                         GLSL_STAGE_FRAGMENT);
+    CHECK(r.ok, "Balatro-style mod/atan shader compiles");
+    CHECK(r.hlsl.find("_gl_mod(") != std::string::npos,
+          "mod(x, y) lowers to Euclidean _gl_mod");
+    CHECK(r.hlsl.find("fmod(") == std::string::npos,
+          "mod(x, y) never lowers to fmod");
+    CHECK(r.hlsl.find("atan2(uv.y, uv.x)") != std::string::npos,
+          "2-arg atan lowers to atan2");
+    CHECK(r.hlsl.find("float2 _gl_mod(float2 x, float y)") != std::string::npos,
+          "mod(vec2, scalar) overload is emitted");
+  }
+
+  // 1c. Godot 3 GLES3 idioms: std140 UBO instance, flat varying, vertex IDs.
+  {
+    const char* godot_vs = R"(
+      #version 330
+      layout(std140) uniform Camera {
+        mat4 view_proj;
+        vec3 eye;
+        float pad;
+      } cam;
+      layout(location = 0) in vec3 a_pos;
+      layout(location = 1) in vec2 a_uv;
+      flat out float v_face;
+      out vec2 v_uv;
+      void main() {
+        v_face = float(gl_InstanceID);
+        v_uv = a_uv;
+        gl_Position = cam.view_proj * vec4(a_pos, 1.0);
+      }
+    )";
+    glsl_compile_result r = glsl_to_hlsl(godot_vs, (u32)strlen(godot_vs),
+                                         GLSL_STAGE_VERTEX);
+    CHECK(r.ok, "Godot 3 GLES3 VS compiles");
+    CHECK(r.hlsl.find("cbuffer Camera : register(b1)") != std::string::npos,
+          "std140 block becomes cbuffer at b1");
+    CHECK(r.hlsl.find("Camera_view_proj") != std::string::npos &&
+              r.hlsl.find("cam.view_proj") == std::string::npos,
+          "UBO instance member is flattened into the cbuffer symbol");
+    CHECK(r.ubos.size() == 1 && r.ubos[0].instance_name == "cam" &&
+              r.ubos[0].size_bytes == 80,
+          "std140 UBO reflection reports instance and 80-byte size");
+    CHECK(r.hlsl.find("nointerpolation float v_face") != std::string::npos,
+          "flat out lowers to nointerpolation");
+    CHECK(r.hlsl.find("SV_VertexID") != std::string::npos &&
+              r.hlsl.find("SV_InstanceID") != std::string::npos &&
+              r.hlsl.find("_in._gl_InstanceID") != std::string::npos,
+          "gl_VertexID/gl_InstanceID map to SV_* semantics");
+
+    const char* godot_fs = R"(
+      #version 330
+      flat in float v_face;
+      in vec2 v_uv;
+      uniform sampler2D tex;
+      out vec4 color;
+      void main() {
+        color = texture(tex, v_uv) * v_face;
+      }
+    )";
+    glsl_compile_result rf = glsl_to_hlsl(godot_fs, (u32)strlen(godot_fs),
+                                          GLSL_STAGE_FRAGMENT);
+    CHECK(rf.ok && rf.hlsl.find("nointerpolation float v_face") !=
+                       std::string::npos,
+          "flat in lowers to nointerpolation in PSIn");
+  }
+
+  // 1d. Multisample/3D/array samplers with texelFetch (Godot/Cocos effects).
+  {
+    const char* fetch_cs = R"(
+      #version 430
+      layout(local_size_x = 8) in;
+      layout(rgba32f, binding = 0) uniform image2D out_img;
+      uniform sampler2DMS ms_tex;
+      uniform sampler3D vol_tex;
+      uniform sampler2DArray arr_tex;
+      void main() {
+        ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+        vec4 a = texelFetch(ms_tex, p, 0);
+        vec4 b = texelFetch(vol_tex, ivec3(p, 0), 0);
+        vec4 c = texelFetch(arr_tex, ivec3(p, int(gl_GlobalInvocationID.z)), 0);
+        imageStore(out_img, p, a + b + c);
+      }
+    )";
+    glsl_compile_result r = glsl_to_hlsl(fetch_cs, (u32)strlen(fetch_cs),
+                                         GLSL_STAGE_COMPUTE);
+    CHECK(r.ok, "texelFetch on 2DMS/3D/2DArray compiles");
+    CHECK(r.hlsl.find("Texture2DMS<float4> ms_tex") != std::string::npos,
+          "sampler2DMS declares Texture2DMS<float4>");
+    CHECK(r.hlsl.find(".Load(int2(p), 0)") != std::string::npos,
+          "texelFetch(sampler2DMS) uses Load(int2, sample)");
+    CHECK(r.hlsl.find(".Load(int4(_iv3(p, 0), 0))") != std::string::npos,
+          "texelFetch(sampler3D) uses Load(int4)");
+    CHECK(r.hlsl.find(".Load(int4(_iv3(p, int(_cs_gid.z)).xyz, 0))") !=
+              std::string::npos,
+          "texelFetch(sampler2DArray) uses Load(int4)");
+  }
+
+  // 1e. Cocos2d-x GLSL 100 fragment shader.
+  {
+    const char* cocos_fs = R"(
+      #version 100
+      precision mediump float;
+      varying vec2 v_texCoord;
+      uniform sampler2D u_texture;
+      void main() {
+        gl_FragColor = texture2D(u_texture, v_texCoord);
+      }
+    )";
+    glsl_compile_result r = glsl_to_hlsl(cocos_fs, (u32)strlen(cocos_fs),
+                                         GLSL_STAGE_FRAGMENT);
+    CHECK(r.ok, "Cocos2d-x GLSL 100 FS compiles");
+    CHECK(r.hlsl.find("Texture2D u_texture : register(t0)") != std::string::npos,
+          "Cocos2d-x sampler binds t0");
+    CHECK(r.hlsl.find(".Sample(u_texture_smp, _in.v_texCoord)") !=
+              std::string::npos,
+          "texture2D lowers to Sample with paired sampler");
+  }
+
   // 2. Boot runtime & attach OpenGL observer hooks
   trt_backend be{linux_alloc, linux_protect, linux_release, linux_log, nullptr};
   trt_bridge_boot(&be);
