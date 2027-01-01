@@ -19,6 +19,13 @@ here="$(cd "$(dirname "$0")/.." && pwd)"; cd "$here"
 out="${1:-out/release}"
 
 mkdir -p "$out"
+# Pre-release checklist gate: refuse to pack if the offline engine replay
+# harnesses fail (catches startup API regressions before packaging).
+if [[ -x "$here/tools/engine-replay.sh" ]]; then
+  echo "---- pre-release gate: engine replay harnesses ----"
+  "$here/tools/engine-replay.sh" --reuse-libtrt
+fi
+
 "$here/tools/build-host.sh" "$out"
 
 if [[ "${SPOOF_ONLY:-0}" != "1" ]]; then
