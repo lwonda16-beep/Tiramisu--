@@ -50,6 +50,17 @@
   `dev_drive_games` toggle in the web dashboard settings and internal target
   info in `/api/storage`. Offline gate: `test_install_target` (48 checks) and
   the updated `test_webxfer` suite; console hardware proof still pending.
+- **.NET 6/8 CoreCLR (offline):** the engine synthesizer now detects modern
+  apphosts from `*.runtimeconfig.json` beside the executable or a bundled
+  `hostfxr.dll` / `coreclr.dll` pair, records the evidence in
+  `.tiramisu/profile.json`, and injects
+  `DOTNET_EnableWriteXorExecute=1`, `COMPlus_EnableWriteXorExecute=1`, and
+  `DOTNET_TieredCompilation=0` into the guest environment unless a per-title
+  flag already sets those keys. Stardew Valley (AppID 413150) gets a
+  controller + 60 FPS title preset. Adds offline tests for .NET 6 apphost
+  detection, .NET 8 runtimeconfig-only detection, hostfxr/coreclr folder
+  detection, and native-title non-detection; Xbox hardware launch of
+  Stardew Valley 1.6+ remains unverified.
 
 ## [0.2.5.12] — Cuphead rendering and input
 
