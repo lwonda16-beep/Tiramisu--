@@ -133,7 +133,6 @@ static int lwjgl_saw_msg(u32 msg) {
 static i64 GSTD lwjgl_wndproc(void* hwnd, u32 msg, u64 wp, i64 lp) {
   if (g_lwjgl_msg_count < 16) g_lwjgl_msgs[g_lwjgl_msg_count++] = msg;
   if (msg == 0x0081u /*WM_NCCREATE*/) return 1;
-  if (hwnd == g_lwjgl_hwnd) return DefWindowProcW(hwnd, msg, wp, lp);
   return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
