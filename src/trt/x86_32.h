@@ -25,6 +25,12 @@ typedef struct trt_x86_ctx {
   u32 fs_base;   // 32-bit Windows FS -> TEB (set by the image runner)
   u32 gs_base;   // 32-bit Windows GS -> TLS (set by the image runner)
   u32 xmm[16][4];  // SSE registers (four 32-bit lanes each), flat guest model
+  // x87 stack (host double computation). ST(0) is fpu[fpu_top]; the simple
+  // model keeps every slot live (no tag-word laziness), like the main CPU.
+  double fpu[8];
+  int fpu_top;
+  u16 fpu_cw;
+  u16 fpu_sw;
   // Called when EIP is outside the mapped window (a trap/import thunk).
   // Return 0 to continue, nonzero to stop with *stop_code set.
   int (*trap)(struct trt_x86_ctx* c, u32 va, void* user);
