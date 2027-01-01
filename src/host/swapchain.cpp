@@ -13,6 +13,7 @@
 #include "d3d9_backend.hpp"
 #include "gl_backend.hpp"
 #include "vk_backend.hpp"
+#include "mesa_backend.hpp"
 
 #include "../trt/bridge_d3d.h"
 #include "../trt/bridge_d3d12.h"
@@ -3677,6 +3678,7 @@ void swapchain_bind_d3d9() {
               g_w, g_h);
   vk_rt::bind(g_device.get(), g_ctx.get(), g_swap.get(), g_rtv.get(),
               g_w, g_h);
+  mesa_rt::bind(g_swap.get(), g_d3d12_device.get(), g_w, g_h);
 }
 
 bool swapchain_present() {
@@ -3717,6 +3719,7 @@ void swapchain_shutdown() {
   d3d9_rt::shutdown();
   gl_rt::shutdown();
   vk_rt::shutdown();
+  mesa_rt::shutdown();
   g_d3d12_swap = nullptr;
   g_d3d12_device = nullptr;
   g_guest_backbuffer = nullptr;
