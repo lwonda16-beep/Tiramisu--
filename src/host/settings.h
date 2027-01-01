@@ -88,6 +88,8 @@ struct host_settings {
   int deferred_vmem_threshold_mb = 16; // deferred virtual commit threshold, 1..512
   bool vsync = true;                   // present with VSync
   bool shader_cache = true;             // cache SPIR-V->HLSL translations and HLSL->DXBC bytecode on disk
+  std::string gl_backend = "d3d11";     // d3d11 (default/fallback) | mesa | auto
+  std::string vk_backend = "d3d11";     // d3d11 (default/fallback) | mesa | auto
   int audio_buffer_ms = 20;            // WASAPI buffer, 10..50
   int input_deadzone = 15;             // gamepad deadzone %, 0..50
   int texture_quality = 2;             // 0=low, 1=med, 2=high, 3=ultra; caps guest anisotropy (1/4/16/16), never raises it
@@ -253,6 +255,8 @@ bool trt_settings_vsync();
 bool trt_settings_fsb_decode();
 bool trt_settings_crash_report();
 bool trt_settings_shader_cache();
+std::string trt_settings_gl_backend();
+std::string trt_settings_vk_backend();
 int trt_settings_audio_buffer_ms();
 int trt_settings_input_deadzone();
 // Active title's controller remap profile, built from the pad_* keys

@@ -1,6 +1,7 @@
 // tiramisu/src/trt/bridge_vulkan.cpp
 // Vulkan 1.0-1.3 + WSI ICD -> SPIR-V->HLSL -> D3D11 bridge.
 #include "bridge_vulkan.h"
+#include "mesa_backend.h"
 #include "input.h"
 #include "spirv_hlsl.h"
 #include "thunk.h"
@@ -4364,14 +4365,24 @@ i32 TRT_GUEST_ABI trt_vkQueueSubmit2(void* q_v, u32 cnt, const vk_submit_info2* 
   return VK_SUCCESS_V;
 }
 
-void* TRT_GUEST_ABI trt_vkGetInstanceProcAddr(void*, const char* name) {
+void* TRT_GUEST_ABI trt_vkGetInstanceProcAddr(void* inst, const char* name) {
   if (!name) return nullptr;
+  trt_mesa_vk_icd icd{};
+  if (trt_mesa_get_vk_icd(&icd) && icd.get_instance_proc_addr) {
+    void* p = icd.get_instance_proc_addr(inst, name, icd.user);
+    if (p) return p;
+  }
   for (size_t i = 0; i < k_vk_proc_count; ++i) {
     if (strcmp(k_vk_procs[i].name, name) == 0) return k_vk_procs[i].fn;
   }
   return nullptr;
 }
-void* TRT_GUEST_ABI trt_vkGetDeviceProcAddr(void*, const char* name) {
+void* TRT_GUEST_ABI trt_vkGetDeviceProcAddr(void* dev, const char* name) {
+  trt_mesa_vk_icd icd{};
+  if (trt_mesa_get_vk_icd(&icd) && icd.get_device_proc_addr) {
+    void* p = icd.get_device_proc_addr(dev, name, icd.user);
+    if (p) return p;
+  }
   return trt_vkGetInstanceProcAddr(nullptr, name);
 }
 
