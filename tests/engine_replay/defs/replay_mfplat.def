@@ -1,0 +1,6 @@
+LIBRARY mfplat
+EXPORTS
+    MFStartup
+    MFShutdown
+    MFAllocateWorkQueue
+    MFUnlockWorkQueue

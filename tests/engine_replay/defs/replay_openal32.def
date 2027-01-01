@@ -1,0 +1,9 @@
+LIBRARY openal32
+EXPORTS
+    alcOpenDevice
+    alcCreateContext
+    alcMakeContextCurrent
+    alcDestroyContext
+    alcCloseDevice
+    alGetProcAddress
+    alGetError

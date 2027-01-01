@@ -1,0 +1,44 @@
+# Tiramisu offline engine replay CI workflow
+#
+# Runs the synthetic PE64 + PE32 engine replay harnesses on Linux using LLVM 19.
+# Note: GitHub Actions runs this offline replay suite (and does not require
+# Mono 6.8 or console hardware). Full release verification still requires the
+# local Mono 6.8 gate (tools/build-test.sh) and real hardware validation.
+name: Engine Replay Harnesses
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  engine-replay:
+    name: Offline Engine Replay (PE64 + PE32)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install LLVM 19 cross-compilation toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-19 lld-19 llvm-19 libvulkan-dev
+          sudo ln -sf /usr/bin/clang-19 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/clang++-19 /usr/local/bin/clang++
+          sudo ln -sf /usr/bin/lld-link-19 /usr/local/bin/lld-link
+
+      - name: Build and run engine replay harnesses
+        env:
+          TRT_JOBS: "4"
+        run: |
+          bash tools/engine-replay.sh --json engine-replay-report.json
+
+      - name: Upload replay report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-replay-report
+          path: engine-replay-report.json

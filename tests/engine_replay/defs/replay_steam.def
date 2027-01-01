@@ -1,0 +1,12 @@
+LIBRARY steam_api64
+EXPORTS
+    SteamAPI_RestartAppIfNecessary
+    SteamAPI_Init
+    SteamAPI_InitFlat
+    SteamAPI_IsSteamRunning
+    SteamAPI_GetHSteamUser
+    SteamAPI_GetHSteamPipe
+    SteamAPI_GetSteamID
+    SteamAPI_SetRichPresence
+    SteamAPI_RunCallbacks
+    SteamAPI_Shutdown

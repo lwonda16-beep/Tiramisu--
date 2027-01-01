@@ -1900,3 +1900,8 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_https_streaming.cpp "$out/libtrt.a" -lpthread \
   -o "$out/test_https_streaming"
 "$out/test_https_streaming"
+
+# --- 79. Engine replay harnesses: synthetic PE64 + PE32 guest executables
+#         replaying startup API sequences for Unity, Unreal, Godot 3/4,
+#         GameMaker, Cocos2d-x (PE32), FNA/XNA, Steamworks, and middleware. ---
+bash tools/engine-replay.sh --reuse-libtrt
