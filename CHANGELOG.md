@@ -2,6 +2,23 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **Kernel32 VEH (HotSpot JVM safepoint / implicit null checks):** harden PE64
+  `AddVectoredExceptionHandler` / `RemoveVectoredExceptionHandler` dispatch for
+  `PAGE_NOACCESS` safepoint polls and null-pointer traps. Linux `SIGSEGV` now
+  translates the full FXSAVE block (x87 + XMM + MXCSR) into the Win64 `CONTEXT`,
+  guards faulting-RIP instruction probes so execute faults on `PAGE_NOACCESS`
+  code pages reach the VEH chain instead of crashing the signal handler, and
+  unblocks fault signals around guest VEH calls so nested faults dispatch
+  recursively. Re-armed polling pages whose handler repairs page protection and
+  returns `EXCEPTION_CONTINUE_EXECUTION` with unchanged RIP/RSP now reset the
+  no-progress retry budget instead of being killed after 8 safepoints. Removed
+  the unconditional `[deh]` stderr tracing from the hot exception path (kept
+  behind `TRT_EH_TRACE`). Verified offline by the new `tests/test_bridge.cpp`
+  suite (null read/write, PAGE_NOACCESS read/execute, GPR/XMM-safe CONTEXT
+  round-trip, 20x re-armed safepoint page, nested VEH fault, ordering/removal,
+  and fatal unhandled-fault surfacing). Xbox hardware execution remains
+  unverified.
+
 - **Kernel32 / W^X JIT write-back demotion:** added thread-safe, 4 KB
   page-granular RX -> RW demotion on write faults (`trt_va_try_demote_rw_at`)
   for pages originally requested as RWX (`PAGE_EXECUTE_READWRITE` /

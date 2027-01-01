@@ -1091,6 +1091,12 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   -o "$out/test_console_pack"
 "$out/test_console_pack"
 
+# --- 29a. Bridge VEH safepoint / implicit null-check suite ---
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie \
+  tests/test_bridge.cpp "$out/libtrt.a" -lpthread \
+  -o "$out/test_bridge"
+"$out/test_bridge"
+
 # --- 29. Wave 1 suite (streaming mmap, dynamic tables, VEH, async IO) ---
 clang++ -std=c++20 -O2 -Wall -no-pie \
   tests/test_wave1.cpp "$out/libtrt.a" \
