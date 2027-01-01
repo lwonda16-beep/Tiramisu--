@@ -2,6 +2,14 @@
 
 ## [Unreleased] — 0.2.72.0 candidate
 
+- **Registry (fixes #24):** corrected the predefined HKEY table so
+  `HKEY_CURRENT_CONFIG` is `0x80000005` and `0x80000004` is the live
+  `HKEY_PERFORMANCE_DATA` pseudo-key (plus `HKEY_CURRENT_USER_LOCAL_SETTINGS`),
+  added both zero- and sign-extended (`0xFFFFFFFF8000xxxx`) handle spellings,
+  seeded HKCC's `CurrentVersion` values, and serialized the open-handle table
+  so parallel Source/Steam threads cannot collide on a handle slot. Adds
+  regression coverage in `tests/test_reg.cpp` for every predefined HKEY in both
+  forms, HKCC subkeys, and concurrent open/close.
 - **Packaging (P0):** restore the Mono framework facades dropped from the 0.2.71.0
   MSIX. `tools/build-host.sh` now copies `/usr/lib/mono/{4.5,gac}` with `-L`
   (dereference) and fails if `mscorlib`, `System`, `System.Core` or `System.Xml`
