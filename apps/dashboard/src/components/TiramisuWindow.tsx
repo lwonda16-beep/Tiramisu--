@@ -40,16 +40,16 @@ export function TiramisuWindow({
         <div className="workspace-window-actions">
           {headerRight}
           <button type="button" onClick={() => setMaximized(!maximized)}
-            aria-label={maximized ? 'Restore window size' : 'Maximize window'}>
+            aria-label={maximized ? '还原窗口大小' : '最大化窗口'}>
             {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
-          <button type="button" onClick={onClose} aria-label={`Close ${title} window`} autoFocus>
+          <button type="button" onClick={onClose} aria-label={`关闭 ${title} window`} autoFocus>
             <X size={18} />
           </button>
         </div>
       </header>
       <div className="workspace-window-body">{children}</div>
-      <footer><kbd>Esc</kbd> <kbd>B</kbd> Close</footer>
+      <footer><kbd>Esc</kbd> <kbd>B</kbd> 关闭</footer>
     </dialog>
   );
 }

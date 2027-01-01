@@ -25,7 +25,7 @@ jobs:
       - name: 安装交叉编译工具
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers mono-devel mono-utils python3-pil
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers glslang-tools mono-devel mono-utils python3-pil
           mkdir -p ~/.local/bin
           ln -sf /usr/lib/llvm-19/bin/clang ~/.local/bin/clang-19
           ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
@@ -76,6 +76,7 @@ jobs:
           /tmp/motion
       - name: 编译 Xbox 客户端并整理资源
         run: |
+          python3 tools/uwp-includes.py
           SKIP_GATE=1 tools/build-host.sh
           STAGE_ONLY=1 tools/pack.sh
           tar -cf layout.tar -C out/layout .
@@ -100,7 +101,7 @@ jobs:
       - name: 离线回归测试
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers mono-devel mono-utils python3-pil
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libsdl2-dev libvulkan-dev mesa-vulkan-drivers glslang-tools mono-devel mono-utils python3-pil
           mkdir -p ~/.local/bin
           ln -sf /usr/lib/llvm-19/bin/lld-link ~/.local/bin/lld-link
           export PATH=/usr/lib/llvm-19/bin:$PATH

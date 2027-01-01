@@ -46,8 +46,8 @@ export default function App() {
   const [newModName, setNewModName] = useState<string>('');
   const [newModFileName, setNewModFileName] = useState<string>('');
   const [newModCategory, setNewModCategory] = useState<
-    'Framerate' | 'Graphics' | 'Gameplay' | 'Controller'
-  >('Framerate');
+    '帧率' | '图形' | '玩法' | '手柄'
+  >('帧率');
   const [modFormError, setModFormError] = useState<string>('');
 
   // Continue Playing shows the first 5 featured titles matching the concept layout
@@ -200,7 +200,7 @@ export default function App() {
   };
 
   const handleCreateSaveSnapshot = (gameId: string) => {
-    const label = newSnapshotName.trim() || 'Manual Quick Resume State';
+    const label = newSnapshotName.trim() || '手动快速恢复存档';
     setGames((prev) =>
       prev.map((g) =>
         g.id === gameId
@@ -210,8 +210,8 @@ export default function App() {
                 {
                   id: `snap-${Date.now()}`,
                   name: label,
-                  timestamp: 'Just now · 7:42 PM',
-                  slot: `Slot 0${g.chapters.length + 1} (Quick Resume)`,
+                  timestamp: '刚刚 · 19:42',
+                  slot: `存档位 0${g.chapters.length + 1} （快速恢复）`,
                   progress: 100,
                 },
                 ...g.chapters,
@@ -227,7 +227,7 @@ export default function App() {
     e.preventDefault();
     if (!installModTargetGameId) return;
     if (!newModName.trim() || !newModFileName.trim()) {
-      setModFormError('Please provide both a Mod Title and a valid package filename (.pak, .asi, or .dll).');
+      setModFormError('请填写模组名称和有效的软件包文件名（.pak、.asi 或 .dll）。');
       return;
     }
 
@@ -270,7 +270,7 @@ export default function App() {
       <div className="workspace">
         <div className="workspace-context">
           <span>{devSettings.consoleModel}</span>
-          <span title="Uses sample data in your browser">Design preview</span>
+          <span title="使用浏览器中的示例数据">设计预览</span>
         </div>
         {activeTab !== 'home' ? (
           <main className="flex flex-col justify-start my-1">
@@ -315,8 +315,8 @@ export default function App() {
           />
         )}
         <footer className="workspace-foot">
-          <span>Sample library</span>
-          <span><kbd>←</kbd><kbd>→</kbd> Select <kbd>Enter</kbd> Play</span>
+          <span>示例游戏库</span>
+          <span><kbd>←</kbd><kbd>→</kbd> 选择 <kbd>Enter</kbd> 开始</span>
         </footer>
       </div>
 
@@ -325,8 +325,8 @@ export default function App() {
        * ========================================================================== */}
       {launchingGame && (
         <TiramisuWindow
-          title={`${launchingGame.title} — Launch preview`}
-          subtitle={`Title ID: ${launchingGame.titleId} · ${launchingGame.storageDrive}`}
+          title={`${launchingGame.title} — 启动预览`}
+          subtitle={`游戏 ID ${launchingGame.titleId} · ${launchingGame.storageDrive}`}
           systemPath={launchingGame.executablePath}
           onClose={() => setLaunchingGame(null)}
           maxWidthClass="max-w-3xl"
@@ -342,7 +342,7 @@ export default function App() {
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent flex flex-col justify-between p-5">
                 <div className="flex items-center justify-between">
                   <span className="px-3 py-1 rounded-full bg-black/60 border border-white/15 font-mono text-xs text-[#cbbab5]">
-                    {devSettings.consoleModel} · Sample launch
+                    {devSettings.consoleModel} · 启动示例
                   </span>
                   <span className="px-3 py-1 rounded-full bg-black/60 border border-white/15 font-mono text-xs text-white tabular-nums">
                     {launchingGame.fpsTarget} FPS · {launchingGame.resolution}
@@ -352,10 +352,10 @@ export default function App() {
                 <div className="flex items-end justify-between gap-4">
                   <div>
                     <div className="text-xs font-mono text-[#b5aeb0]">
-                      Command Line: {launchingGame.executablePath} {launchingGame.launchArgs}
+                      命令行 {launchingGame.executablePath} {launchingGame.launchArgs}
                     </div>
                     <div className="text-lg font-bold text-white mt-0.5">
-                      Launch configuration preview
+                      启动配置预览
                     </div>
                   </div>
                 </div>
@@ -373,7 +373,7 @@ export default function App() {
                   }}
                   className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
                 >
-                  Manage Save States ({launchingGame.chapters.length})
+                  管理即时存档 ({launchingGame.chapters.length})
                 </button>
                 <button
                   type="button"
@@ -384,7 +384,7 @@ export default function App() {
                   }}
                   className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
                 >
-                  Launch Arguments & Display
+                  启动参数与显示
                 </button>
               </div>
 
@@ -393,7 +393,7 @@ export default function App() {
                 onClick={() => setLaunchingGame(null)}
                 className="px-6 py-2.5 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
               >
-                Suspend to Dashboard
+                挂起并返回主页
               </button>
             </div>
           </div>
@@ -405,8 +405,8 @@ export default function App() {
        * ========================================================================== */}
       {chaptersWindowGame && (
         <TiramisuWindow
-          title={`${chaptersWindowGame.title} — Save States & Quick Resume`}
-          subtitle={`Total Playtime: ${chaptersWindowGame.playTimeHours} hrs · NVMe Save Container`}
+          title={`${chaptersWindowGame.title} — 即时存档与快速恢复`}
+          subtitle={`总游玩时长 ${chaptersWindowGame.playTimeHours} 小时 · NVMe 存档容器`}
           systemPath={`E:\\DevelopmentFiles\\Saves\\${chaptersWindowGame.titleId}\\`}
           onClose={() => setChaptersWindowGameId(null)}
           maxWidthClass="max-w-3xl"
@@ -418,8 +418,8 @@ export default function App() {
                 type="text"
                 value={newSnapshotName}
                 onChange={(e) => setNewSnapshotName(e.target.value)}
-                placeholder="New snapshot label (e.g. Boss Checkpoint - Phase 2)..."
-                aria-label="New save state snapshot label"
+                placeholder="快照名称（例如第二阶段检查点）…"
+                aria-label="新建存档快照名称"
                 className="flex-1 min-w-[220px] px-4 py-2 rounded-full bg-black/40 border border-white/15 text-xs text-white placeholder:text-[#867e81] focus:outline-none focus:border-[#cbbab5]"
               />
               <button
@@ -428,7 +428,7 @@ export default function App() {
                 className="px-5 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Create Quick Resume Snapshot</span>
+                <span>创建快速恢复快照</span>
               </button>
             </div>
 
@@ -447,7 +447,7 @@ export default function App() {
                       </span>
                     </div>
                     <div className="text-xs text-[#9e9699] mt-0.5 tabular-nums">
-                      Saved: {ch.timestamp} · Chapter Completion: {ch.progress}%
+                      保存时间 {ch.timestamp} · 章节完成度 {ch.progress}%
                     </div>
                   </div>
 
@@ -460,7 +460,7 @@ export default function App() {
                     }}
                     className="px-5 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer shrink-0"
                   >
-                    Load State
+                    读取存档
                   </button>
                 </div>
               ))}
@@ -474,8 +474,8 @@ export default function App() {
        * ========================================================================== */}
       {configWindowGame && (
         <TiramisuWindow
-          title={`${configWindowGame.title} — Game Launch Configuration`}
-          subtitle={`Package Status: ${configWindowGame.uwpPackageStatus} · Title ID ${configWindowGame.titleId}`}
+          title={`${configWindowGame.title} — 游戏启动配置`}
+          subtitle={`程序包状态 ${configWindowGame.uwpPackageStatus} · 游戏 ID ${configWindowGame.titleId}`}
           systemPath={configWindowGame.executablePath}
           onClose={() => setConfigWindowGameId(null)}
           maxWidthClass="max-w-3xl"
@@ -484,7 +484,7 @@ export default function App() {
             {/* Executable & Launch Args */}
             <div className="pb-4 space-y-2">
               <label className="block text-xs font-semibold text-[#cbbab5]">
-                Executable Command-Line Launch Arguments
+                程序启动命令行参数
               </label>
               <input
                 type="text"
@@ -492,7 +492,7 @@ export default function App() {
                 onChange={(e) =>
                   handleUpdateGame(configWindowGame.id, { launchArgs: e.target.value })
                 }
-                aria-label="Executable command line arguments"
+                aria-label="程序命令行参数"
                 className="w-full px-4 py-2.5 rounded-xl bg-black/45 border border-white/15 font-mono text-xs text-white focus:outline-none focus:border-[#cbbab5]"
               />
             </div>
@@ -500,9 +500,9 @@ export default function App() {
             {/* Internal Resolution */}
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="font-semibold text-white">Internal DirectX 12 Backbuffer Resolution</div>
+                <div className="font-semibold text-white">DirectX 12 内部后备缓冲区分辨率</div>
                 <div className="text-xs text-[#9e9699]">
-                  Overrides UWP CoreWindow scale factor on {devSettings.consoleModel}
+                  覆盖 UWP CoreWindow 的缩放比例，适用于 {devSettings.consoleModel}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -528,9 +528,9 @@ export default function App() {
             {/* Frame Rate Target */}
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="font-semibold text-white">Frame Rate & VRR SwapInterval Target</div>
+                <div className="font-semibold text-white">目标帧率与可变刷新率</div>
                 <div className="text-xs text-[#9e9699]">
-                  Unlocks 120Hz presentation when display supports HDMI 2.1 VRR
+                  显示器支持 HDMI 2.1 可变刷新率时可启用 120 Hz
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -556,13 +556,13 @@ export default function App() {
             {/* Drive Location */}
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="font-semibold text-white">Mounted Storage Volume</div>
+                <div className="font-semibold text-white">已挂载的存储卷</div>
                 <div className="text-xs text-[#9e9699]">
-                  Relocate package between Internal Dev Mode NVMe (E:\) and USB 3.2 Media Drive (D:\)
+                  在开发者模式内置 NVMe 和 USB 3.2 存储设备之间移动游戏包
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
-                {(['Internal NVMe (E:\\)', 'External USB 3.2 (D:\\)'] as const).map(
+                {(['内置 NVMe (E:\\)', '外接 USB 3.2 (D:\\)'] as const).map(
                   (drive) => (
                     <button
                       key={drive}
@@ -593,7 +593,7 @@ export default function App() {
                 }}
                 className="px-6 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
               >
-                Save & Launch Game
+                保存并启动游戏
               </button>
             </div>
           </div>
@@ -605,8 +605,8 @@ export default function App() {
        * ========================================================================== */}
       {showStorageWindow && (
         <TiramisuWindow
-          title="Xbox Dev Mode Storage & Partition Manager"
-          subtitle={`${storageMetrics.usedGb} GB Used · ${storageMetrics.freeGb} GB Free of ${storageMetrics.totalTb} TB Total`}
+          title="Xbox 开发者模式存储和分区管理"
+          subtitle={`${storageMetrics.usedGb} GB 已用 · ${storageMetrics.freeGb} GB 可用，共 ${storageMetrics.totalTb} TB`}
           systemPath="E:\DevelopmentFiles & D:\Tiramisu"
           onClose={() => setShowStorageWindow(false)}
           maxWidthClass="max-w-4xl"
@@ -616,39 +616,39 @@ export default function App() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10">
                 <div className="flex items-center justify-between text-xs font-semibold text-[#cbbab5]">
-                  <span>INTERNAL DEV MODE NVME (E:\DevelopmentFiles)</span>
+                  <span>内部开发者存储 (E:\DevelopmentFiles)</span>
                   <HardDrive className="w-4 h-4" />
                 </div>
                 <div className="text-lg font-bold text-white mt-1 tabular-nums">
                   {games
                     .filter(
-                      (g) => g.installed && g.storageDrive === 'Internal NVMe (E:\\)'
+                      (g) => g.installed && g.storageDrive === '内置 NVMe (E:\\)'
                     )
                     .reduce((acc, g) => acc + g.sizeGb, 0)
                     .toFixed(1)}{' '}
-                  GB Allocated
+                  GB 已分配
                 </div>
                 <p className="text-xs text-[#9e9699] mt-0.5">
-                  PCIe 4.0 Xbox Velocity Architecture · DirectStorage 1.2 Queue
+                  PCIe 4.0 Xbox 快速架构 · DirectStorage 1.2 队列
                 </p>
               </div>
 
               <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10">
                 <div className="flex items-center justify-between text-xs font-semibold text-[#cbbab5]">
-                  <span>EXTERNAL USB 3.2 NTFS MEDIA (D:\Tiramisu\Games)</span>
+                  <span>外接 USB 3.2 NTFS 存储 (D:\Tiramisu\Games)</span>
                   <FolderOpen className="w-4 h-4" />
                 </div>
                 <div className="text-lg font-bold text-white mt-1 tabular-nums">
                   {games
                     .filter(
-                      (g) => g.installed && g.storageDrive === 'External USB 3.2 (D:\\)'
+                      (g) => g.installed && g.storageDrive === '外接 USB 3.2 (D:\\)'
                     )
                     .reduce((acc, g) => acc + g.sizeGb, 0)
                     .toFixed(1)}{' '}
-                  GB Allocated
+                  GB 已分配
                 </div>
                 <p className="text-xs text-[#9e9699] mt-0.5">
-                  broadFileSystemAccess Enabled · Hot-Swappable Media Volume
+                  已启用广泛文件系统访问 · 支持热插拔
                 </p>
               </div>
             </div>
@@ -672,7 +672,7 @@ export default function App() {
                         {g.title}
                       </div>
                       <div className="text-xs font-mono text-[#9e9699] truncate tabular-nums">
-                        {g.storageDrive} · {g.sizeGb} GB · Title ID {g.titleId}
+                        {g.storageDrive} · {g.sizeGb} GB · 游戏 ID {g.titleId}
                       </div>
                     </div>
                   </div>
@@ -683,14 +683,14 @@ export default function App() {
                       onClick={() =>
                         handleUpdateGame(g.id, {
                           storageDrive:
-                            g.storageDrive === 'Internal NVMe (E:\\)'
-                              ? 'External USB 3.2 (D:\\)'
-                              : 'Internal NVMe (E:\\)',
+                            g.storageDrive === '内置 NVMe (E:\\)'
+                              ? '外接 USB 3.2 (D:\\)'
+                              : '内置 NVMe (E:\\)',
                         })
                       }
                       className="px-3.5 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/12 text-xs font-medium text-[#d5cecc] cursor-pointer"
                     >
-                      Move to {g.storageDrive === 'Internal NVMe (E:\\)' ? 'D:\\' : 'E:\\'}
+                      移至 {g.storageDrive === '内置 NVMe (E:\\)' ? 'D:\\' : 'E:\\'}
                     </button>
                     <button
                       type="button"
@@ -701,7 +701,7 @@ export default function App() {
                           : 'bg-white/10 text-[#b5aeb0] hover:text-white'
                       }`}
                     >
-                      {g.installed ? 'Mounted' : 'Mount Package'}
+                      {g.installed ? '已挂载' : '挂载程序包'}
                     </button>
                   </div>
                 </div>
@@ -716,8 +716,8 @@ export default function App() {
        * ========================================================================== */}
       {showNetworkWindow && (
         <TiramisuWindow
-          title="Xbox Device Portal (WDP) & Remote File Shares"
-          subtitle="Manage LAN deployment endpoints for Xbox Series X|S Dev Mode"
+          title="Xbox 设备门户与远程文件共享"
+          subtitle="管理 Xbox Series X∕S 开发者模式的局域网部署地址"
           systemPath="https://192.168.1.84:11443"
           onClose={() => setShowNetworkWindow(false)}
           maxWidthClass="max-w-2xl"
@@ -725,19 +725,19 @@ export default function App() {
           <div className="divide-y divide-white/10 text-sm">
             <div className="py-3.5 flex items-center justify-between">
               <div>
-                <div className="font-semibold text-white">Xbox Wireless LAN Interface</div>
+                <div className="font-semibold text-white">Xbox 无线网络接口</div>
                 <div className="text-xs font-mono text-[#9e9699]">
-                  IPv4: 192.168.1.84 · Gateway: 192.168.1.1 · Wi-Fi 6E (5 GHz)
+                  IPv4 192.168.1.84 · 网关 192.168.1.1 · Wi-Fi 6E (5 GHz)
                 </div>
               </div>
-              <span className="font-mono text-xs text-[#cbbab5]">Connected</span>
+              <span className="font-mono text-xs text-[#cbbab5]">已连接</span>
             </div>
 
             <div className="py-3.5 flex items-center justify-between">
               <div>
-                <div className="font-semibold text-white">Windows Device Portal (HTTPS :11443)</div>
+                <div className="font-semibold text-white">Windows 设备门户（HTTPS 端口 11443）</div>
                 <div className="text-xs text-[#9e9699]">
-                  Remote AppX sideloading and real-time Xbox performance graph
+                  远程安装 AppX 并查看 Xbox 实时性能图表
                 </div>
               </div>
               <button
@@ -753,17 +753,17 @@ export default function App() {
                     : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.devPortalHttps ? 'Enabled' : 'Disabled'}
+                {devSettings.devPortalHttps ? '已启用' : '已禁用'}
               </button>
             </div>
 
             <div className="py-3.5 flex items-center justify-between">
               <div>
                 <div className="font-semibold text-white">
-                  SMB Network Folder (\\192.168.1.84\DevelopmentFiles)
+                  SMB 网络共享（DevelopmentFiles）
                 </div>
                 <div className="text-xs text-[#9e9699]">
-                  Direct read/write access from Windows File Explorer over LAN
+                  在局域网中通过 Windows 文件资源管理器直接读写
                 </div>
               </div>
               <button
@@ -779,17 +779,17 @@ export default function App() {
                     : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.smbShareEnabled ? 'Mounted' : 'Unmounted'}
+                {devSettings.smbShareEnabled ? '已挂载' : '未挂载'}
               </button>
             </div>
 
             <div className="py-3.5 flex items-center justify-between">
               <div>
                 <div className="font-semibold text-white">
-                  FTP Server Daemon (ftp://192.168.1.84:2121)
+                  FTP 服务器 (ftp://192.168.1.84:2121)
                 </div>
                 <div className="text-xs text-[#9e9699]">
-                  High-speed bulk transfer for D:\Tiramisu\Games & Mods
+                  高速批量传输游戏与模组
                 </div>
               </div>
               <button
@@ -805,7 +805,7 @@ export default function App() {
                     : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.ftpServerEnabled ? 'Active' : 'Stopped'}
+                {devSettings.ftpServerEnabled ? '运行中' : '已停止'}
               </button>
             </div>
           </div>
@@ -817,8 +817,8 @@ export default function App() {
        * ========================================================================== */}
       {showDevAccountWindow && (
         <TiramisuWindow
-          title="Tiramisu Xbox Dev Mode Sandbox & Package Manager"
-          subtitle={`Active Sandbox: ${devSettings.sandboxId} · Hardware: ${devSettings.consoleModel}`}
+          title="Tiramisu 开发者模式沙盒与程序包管理"
+          subtitle={`当前沙盒 ${devSettings.sandboxId} · 硬件 ${devSettings.consoleModel}`}
           systemPath="ms-appx:///Tiramisu.UWP/"
           onClose={() => setShowDevAccountWindow(false)}
           maxWidthClass="max-w-3xl"
@@ -828,16 +828,16 @@ export default function App() {
               <div className="flex items-center gap-3.5">
                 <img
                   src="/assets/tiramisu/avatar_bear.png"
-                  alt="Tiramisu Developer Profile"
+                  alt="Tiramisu 开发者资料"
                   referrerPolicy="no-referrer"
                   className="w-12 h-12 rounded-full border border-white/20"
                 />
                 <div>
                   <div className="font-bold text-white text-base">
-                    Tiramisu DevKit Operator
+                    Tiramisu 开发套件用户
                   </div>
                   <div className="text-xs font-mono text-[#cbbab5]">
-                    Partner Center Dev Mode Activated · Exclusive Game Resources (13.5 GB)
+                    合作伙伴中心开发者模式已激活 · 游戏专用资源（示例值 13.5 GB）
                   </div>
                 </div>
               </div>
@@ -862,10 +862,10 @@ export default function App() {
 
             <div className="p-4 rounded-2xl bg-[#100e14] border border-white/10 space-y-2">
               <div className="text-xs font-bold text-[#cbbab5] uppercase tracking-wider">
-                Xbox Series X|S UWP WebView2 + DirectX 12 SwapChain Architecture
+                Xbox Series X∕S UWP 界面设计预览
               </div>
               <p className="text-xs text-[#b5aeb0] leading-relaxed">
-                This frontend runs natively inside an Xbox Series S|X UWP <strong>WebView2</strong> shell (`ms-appx-web:///dist/index.html`) declared with `&lt;uap10:ExpandedResources /&gt;` and `&lt;rescap:Capability Name="broadFileSystemAccess" /&gt;` in `Package.appxmanifest`. W3C Gamepad API polls Xbox Wireless Controllers directly at 120Hz, and launching a title passes the `D:\Tiramisu\Games\...` path via `chrome.webview.postMessage` to the C++/WinRT DirectX 12 SwapChain host.
+                此页面展示了设想中的 Xbox UWP <strong>WebView2</strong> 界面，使用浏览器中的示例游戏和设置。实际 Xbox 客户端使用原生 C++ 和 DirectX 渲染。此预览不会在主机上启动游戏、安装模组或修改系统设置。
               </p>
             </div>
           </div>
@@ -877,8 +877,8 @@ export default function App() {
        * ========================================================================== */}
       {installModTargetGameId && (
         <TiramisuWindow
-          title="Mount Virtual Filesystem Mod Package"
-          subtitle={`Target Title: ${
+          title="挂载虚拟文件系统模组包"
+          subtitle={`目标游戏 ${
             games.find((g) => g.id === installModTargetGameId)?.title || ''
           }`}
           systemPath={`D:\\Tiramisu\\Mods\\${installModTargetGameId}\\`}
@@ -894,36 +894,36 @@ export default function App() {
 
             <div>
               <label className="block text-xs font-semibold text-[#cbbab5] mb-1.5">
-                Mod Display Name
+                模组显示名称
               </label>
               <input
                 type="text"
                 value={newModName}
                 onChange={(e) => setNewModName(e.target.value)}
-                placeholder="e.g. 120Hz VRR Dynamic Resolution Unlocker"
+                placeholder="例如 120 Hz 可变刷新率动态分辨率解锁"
                 className="w-full px-4 py-2.5 rounded-xl bg-black/45 border border-white/15 text-xs text-white focus:outline-none focus:border-[#cbbab5]"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#cbbab5] mb-1.5">
-                Package Filename in D:\Tiramisu\Mods\{installModTargetGameId}\
+                模组目录中的程序包文件名{installModTargetGameId}\
               </label>
               <input
                 type="text"
                 value={newModFileName}
                 onChange={(e) => setNewModFileName(e.target.value)}
-                placeholder="e.g. vrr_unlock_120hz.asi"
+                placeholder="例如 vrr_unlock_120hz.asi"
                 className="w-full px-4 py-2.5 rounded-xl bg-black/45 border border-white/15 font-mono text-xs text-white focus:outline-none focus:border-[#cbbab5]"
               />
             </div>
 
             <div>
               <span className="block text-xs font-semibold text-[#cbbab5] mb-1.5">
-                Injection Category
+                模组类别
               </span>
               <div className="flex flex-wrap gap-2">
-                {(['Framerate', 'Graphics', 'Gameplay', 'Controller'] as const).map(
+                {(['帧率', '图形', '玩法', '手柄'] as const).map(
                   (cat) => (
                     <button
                       key={cat}
@@ -948,13 +948,13 @@ export default function App() {
                 onClick={() => setInstallModTargetGameId(null)}
                 className="px-4 py-2 rounded-full bg-white/10 text-xs font-semibold text-white cursor-pointer"
               >
-                Cancel
+                取消
               </button>
               <button
                 type="submit"
                 className="px-6 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
               >
-                Mount Mod to Load Order
+                挂载模组并加入加载列表
               </button>
             </div>
           </form>

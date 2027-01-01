@@ -146,7 +146,7 @@ UWP_OBJ_DIR="$out/obj" "$CB/scripts/build.sh" --uwp \
   --link-arg /STACK:0x800000 \
   --link-arg /BASE:0x180000000 \
   --link-arg "/DEF:$PWD/third_party/mono-bridges/host-bridges.def" \
-  -- /MT /O2 /EHsc /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN \
+  -- /MT /O2 /EHsc /DNOMINMAX "/FI$here/tools/uwp-crt.h" /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN \
      /D_CRT_SECURE_NO_WARNINGS /DWINRT_NOCRASH_ON_UNHANDLED \
      /DTIRAMISU_UWP_HOST \
      /DFNA3D_DRIVER_D3D11 /DWINAPI_FAMILY_WINRT=1 \

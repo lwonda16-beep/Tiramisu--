@@ -81,9 +81,9 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
     'devportal' | 'scanner' | 'controller' | 'shadercache'
   >('devportal');
   const [scanLog, setScanLog] = useState<string[]>([
-    '[UWP.IO] Mounted D:\\Tiramisu\\Games (NTFS USB 3.2 Gen 1)',
-    '[UWP.IO] Mounted E:\\DevelopmentFiles\\WindowsApps (Internal NVMe)',
-    '[AppX] Verified 12 registered game manifests (0 corrupted)',
+    '[UWP.IO] 已挂载 D:\\Tiramisu\\Games (NTFS USB 3.2 Gen 1)',
+    '[UWP.IO] 已挂载 E:\\DevelopmentFiles\\WindowsApps（内置 NVMe）',
+    '[AppX] 已验证 12 个游戏清单，无损坏',
   ]);
   const [simulatedButton, setSimulatedButton] = useState<string | null>(null);
 
@@ -105,8 +105,8 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
     const counts = {
       all: allGames.length,
       installed: allGames.filter((g) => g.installed).length,
-      internal: allGames.filter((g) => g.storageDrive === 'Internal NVMe (E:\\)').length,
-      usb: allGames.filter((g) => g.storageDrive === 'External USB 3.2 (D:\\)').length,
+      internal: allGames.filter((g) => g.storageDrive === '内置 NVMe (E:\\)').length,
+      usb: allGames.filter((g) => g.storageDrive === '外接 USB 3.2 (D:\\)').length,
       favorites: allGames.filter((g) => g.favorite).length,
     };
 
@@ -117,10 +117,10 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
           <div className="space-y-4">
             <div className="px-1">
               <h1 className="text-[18px] font-bold tracking-tight text-white">
-                Game Library
+                游戏库
               </h1>
               <p className="text-xs text-[#9e9699] mt-0.5 tabular-nums">
-                {counts.installed} Installed · {counts.all} Total Packages
+                {counts.installed} 款已安装 · {counts.all} 个程序包
               </p>
             </div>
 
@@ -131,20 +131,20 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search title or Title ID..."
-                aria-label="Filter game library"
+                placeholder="搜索名称或游戏 ID…"
+                aria-label="筛选游戏库"
                 className="w-full pl-9 pr-3 py-2 rounded-full bg-white/[0.05] border border-white/10 text-xs text-white placeholder:text-[#867e81] focus:outline-none focus:border-[#cbbab5]"
               />
             </label>
 
             {/* Filter Navigation Buttons */}
-            <nav aria-label="Library drive filters" className="space-y-1">
+            <nav aria-label="按存储位置筛选" className="space-y-1">
               {[
-                { id: 'all', label: 'All Titles', count: counts.all },
-                { id: 'installed', label: 'Installed & Ready', count: counts.installed },
-                { id: 'internal', label: 'Internal NVMe (E:\\)', count: counts.internal },
-                { id: 'usb', label: 'USB 3.2 Drive (D:\\)', count: counts.usb },
-                { id: 'favorites', label: 'Pinned Favorites', count: counts.favorites },
+                { id: 'all', label: '全部游戏', count: counts.all },
+                { id: 'installed', label: '已安装可运行', count: counts.installed },
+                { id: 'internal', label: '内置 NVMe (E:\\)', count: counts.internal },
+                { id: 'usb', label: 'USB 3.2 设备 (D:\\)', count: counts.usb },
+                { id: 'favorites', label: '置顶收藏', count: counts.favorites },
               ].map((item) => {
                 const active = libraryFilter === item.id;
                 return (
@@ -183,7 +183,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full bg-white/[0.07] hover:bg-white/12 border border-white/10 text-xs font-semibold text-white transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-[#cbbab5]" />
-              <span>Register AppX / Game Path</span>
+              <span>注册 AppX 或游戏路径</span>
             </button>
             <button
               type="button"
@@ -191,7 +191,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-transparent hover:bg-white/[0.05] text-xs font-medium text-[#b5aeb0] hover:text-white transition-colors cursor-pointer"
             >
               <HardDrive className="w-3.5 h-3.5" />
-              <span>Manage Drives (412.6 GB / 1.0 TB)</span>
+              <span>管理存储（412.6 GB / 1.0 TB）</span>
             </button>
           </div>
         </aside>
@@ -218,7 +218,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               <div className="relative z-10 flex items-start justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 text-xs text-[#cbbab5] font-mono tabular-nums">
-                    <span>TITLE ID: {inspectedGame.titleId}</span>
+                    <span>游戏 ID {inspectedGame.titleId}</span>
                     <span aria-hidden="true">·</span>
                     <span>{inspectedGame.storageDrive}</span>
                     <span aria-hidden="true">·</span>
@@ -235,7 +235,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleFavoriteGame(inspectedGame.id)}
-                  aria-label={`Toggle favorite for ${inspectedGame.title}`}
+                  aria-label={`切换收藏状态 ${inspectedGame.title}`}
                   className={`p-2.5 rounded-full border transition-colors cursor-pointer ${
                     inspectedGame.favorite
                       ? 'bg-[#cbbab5]/20 border-[#cbbab5] text-[#cbbab5]'
@@ -257,7 +257,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                       className="tiramisu-pill-accent flex items-center gap-2.5 px-7 py-2.5 rounded-full text-sm font-bold text-[#171316] hover:brightness-105 cursor-pointer"
                     >
                       <Play className="w-4 h-4 fill-[#171316]" />
-                      <span>Play</span>
+                      <span>开始</span>
                     </button>
                   ) : (
                     <button
@@ -266,7 +266,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                       className="tiramisu-pill-accent flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-bold text-[#171316] hover:brightness-105 cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
-                      <span>Mount & Install ({inspectedGame.sizeGb} GB)</span>
+                      <span>挂载并安装 ({inspectedGame.sizeGb} GB)</span>
                     </button>
                   )}
 
@@ -275,7 +275,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     onClick={() => onOpenGameChapters(inspectedGame)}
                     className="px-4 py-2.5 rounded-full bg-[#25232a]/90 hover:bg-[#312e38] border border-white/12 text-xs font-semibold text-white cursor-pointer"
                   >
-                    Save States ({inspectedGame.chapters.length})
+                    即时存档 ({inspectedGame.chapters.length})
                   </button>
 
                   <button
@@ -283,7 +283,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     onClick={() => onOpenGameConfig(inspectedGame)}
                     className="px-4 py-2.5 rounded-full bg-[#25232a]/90 hover:bg-[#312e38] border border-white/12 text-xs font-semibold text-white cursor-pointer"
                   >
-                    Launch Config
+                    启动配置
                   </button>
 
                   {inspectedGame.installed && (
@@ -292,7 +292,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                       onClick={() => onToggleInstallGame(inspectedGame.id)}
                       className="px-3.5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/12 text-xs font-medium text-[#b5aeb0] hover:text-white cursor-pointer"
                     >
-                      Unmount
+                      卸载存储卷
                     </button>
                   )}
                 </div>
@@ -304,7 +304,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   <span aria-hidden="true">·</span>
                   <span>{inspectedGame.fpsTarget} Hz VRR</span>
                   <span aria-hidden="true">·</span>
-                  <span>{inspectedGame.playTimeHours}h Played</span>
+                  <span>{inspectedGame.playTimeHours}小时游玩时长</span>
                 </div>
               </div>
             </div>
@@ -315,7 +315,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
             {filteredLibraryGames.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm text-[#b5aeb0]">
-                  No titles match filter "{searchQuery}".
+                  没有游戏符合筛选条件 “{searchQuery}".
                 </p>
                 <button
                   type="button"
@@ -325,7 +325,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   }}
                   className="mt-3 px-4 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
                 >
-                  Show All Games
+                  显示全部游戏
                 </button>
               </div>
             ) : (
@@ -365,7 +365,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                               {game.title}
                             </div>
                             <div className="text-[11px] text-[#c2babc] tabular-nums mt-0.5">
-                              {game.installed ? `${game.sizeGb} GB · Ready` : `${game.sizeGb} GB · Unmounted`}
+                              {game.installed ? `${game.sizeGb} GB · 就绪` : `${game.sizeGb} GB · 未挂载`}
                             </div>
                           </div>
                         </div>
@@ -399,10 +399,10 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
           <div>
             <div className="px-1 mb-3">
               <h1 className="text-[18px] font-bold tracking-tight text-white">
-                Virtual FS Mod Loader
+                虚拟文件系统模组加载器
               </h1>
               <p className="text-xs text-[#9e9699] mt-0.5">
-                Select an installed title to manage D:\Tiramisu\Mods injection order
+                选择已安装的游戏，管理模组加载顺序
               </p>
             </div>
 
@@ -434,7 +434,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                           isSelected ? 'text-[#171316]/75' : 'text-[#9e9699]'
                         }`}
                       >
-                        Title ID {game.titleId} · {count} Active
+                        游戏 ID {game.titleId} · {count} 运行中
                       </div>
                     </div>
                   </button>
@@ -450,7 +450,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Install Mod Package (.pak / .asi)</span>
+              <span>安装模组包（.pak / .asi）</span>
             </button>
           </div>
         </aside>
@@ -469,7 +469,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                 <div>
                   <h2 className="text-lg font-bold text-white">{activeModGame.title}</h2>
                   <p className="text-xs font-mono text-[#a8a0a3] mt-0.5">
-                    Target: {activeModGame.executablePath}
+                    目标 {activeModGame.executablePath}
                   </p>
                 </div>
               </div>
@@ -480,7 +480,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   onClick={() => onOpenInstallModWindow(activeModGame.id)}
                   className="px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/14 border border-white/10 text-xs font-semibold text-white cursor-pointer"
                 >
-                  + Add Mod File
+                  添加模组文件
                 </button>
                 <button
                   type="button"
@@ -488,7 +488,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   className="px-5 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer flex items-center gap-1.5"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Launch with Mods</span>
+                  <span>带模组启动</span>
                 </button>
               </div>
             </div>
@@ -497,14 +497,14 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
             {gameMods.length === 0 ? (
               <div className="py-16 text-center">
                 <p className="text-sm text-[#b5aeb0]">
-                  No mods registered in D:\Tiramisu\Mods\{activeModGame.id}\
+                  当前目录中没有已注册的模组{activeModGame.id}\
                 </p>
                 <button
                   type="button"
                   onClick={() => onOpenInstallModWindow(activeModGame.id)}
                   className="mt-3 px-4 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
                 >
-                  Mount First Mod Package
+                  挂载首个模组包
                 </button>
               </div>
             ) : (
@@ -532,7 +532,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                       <button
                         type="button"
                         onClick={() => onMoveModOrder(mod.id, 'up')}
-                        aria-label={`Move ${mod.name} up in load order`}
+                        aria-label={`移动 ${mod.name} 提高加载优先级`}
                         className="p-2 rounded-full bg-white/[0.05] hover:bg-white/12 text-white/80 cursor-pointer"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
@@ -540,7 +540,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                       <button
                         type="button"
                         onClick={() => onMoveModOrder(mod.id, 'down')}
-                        aria-label={`Move ${mod.name} down in load order`}
+                        aria-label={`移动 ${mod.name} 降低加载优先级`}
                         className="p-2 rounded-full bg-white/[0.05] hover:bg-white/12 text-white/80 cursor-pointer"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
@@ -554,7 +554,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                             : 'bg-white/10 text-[#b5aeb0] hover:text-white'
                         }`}
                       >
-                        {mod.enabled ? 'Enabled' : 'Disabled'}
+                        {mod.enabled ? '已启用' : '已禁用'}
                       </button>
                     </div>
                   </div>
@@ -564,8 +564,8 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
           </div>
 
           <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-[#9e9699] font-mono">
-            <span>HOOK METHOD: UWP Win32 FileRedirection Driver</span>
-            <span>SANDBOX: {devSettings.sandboxId}</span>
+            <span>加载方式 · UWP Win32 文件重定向驱动</span>
+            <span>沙盒 {devSettings.sandboxId}</span>
           </div>
         </section>
       </div>
@@ -583,36 +583,36 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
           <div className="space-y-2">
             <div className="px-1 mb-3">
               <h1 className="text-[18px] font-bold tracking-tight text-white">
-                Dev Mode Utilities
+                开发者工具
               </h1>
               <p className="text-xs text-[#9e9699] mt-0.5">
-                Xbox Series X|S Retail Dev Kit & UWP Bridge Tools
+                Xbox Series X∕S 零售机开发模式与 UWP 桥接工具
               </p>
             </div>
 
             {[
               {
                 id: 'devportal',
-                label: 'Device Portal & SMB',
+                label: '设备门户与 SMB',
                 sub: '192.168.1.84:11443',
                 Icon: Wifi,
               },
               {
                 id: 'scanner',
-                label: 'AppX & Drive Scanner',
-                sub: 'D:\\ & E:\\ Game Indexer',
+                label: 'AppX 和磁盘扫描',
+                sub: '游戏目录索引',
                 Icon: FolderOpen,
               },
               {
                 id: 'controller',
-                label: 'XInput Controller Test',
-                sub: 'W3C Gamepad / Impulse',
+                label: 'XInput 手柄测试',
+                sub: '网页手柄与扳机振动',
                 Icon: Gamepad2,
               },
               {
                 id: 'shadercache',
-                label: 'Shader Cache',
-                sub: 'Compiled on first launch',
+                label: '着色器缓存',
+                sub: '首次启动时编译',
                 Icon: HardDrive,
               },
             ].map((tool) => {
@@ -655,7 +655,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               onClick={onOpenNetworkWindow}
               className="w-full py-2.5 px-4 rounded-full bg-white/[0.07] hover:bg-white/12 border border-white/10 text-xs font-semibold text-white cursor-pointer"
             >
-              Open Full Network Window
+              打开网络设置
             </button>
           </div>
         </aside>
@@ -667,10 +667,10 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-xl font-bold text-white">
-                    Xbox Device Portal (WDP) & SMB File Server
+                    Xbox 设备门户和 SMB 文件服务器
                   </h2>
                   <p className="text-xs text-[#a8a0a3] mt-0.5">
-                    Deploy loose Win32/UWP game folders directly from your PC over LAN to Xbox Series X|S
+                    从电脑通过局域网向 Xbox 部署 Win32 或 UWP 游戏文件夹
                   </p>
                 </div>
                 <button
@@ -678,16 +678,16 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   onClick={onOpenNetworkWindow}
                   className="px-4 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
                 >
-                  Configure Credentials
+                  配置凭据
                 </button>
               </div>
 
               <div className="divide-y divide-white/10 text-sm">
                 <div className="py-3.5 flex items-center justify-between">
                   <div>
-                    <div className="font-semibold text-white">Xbox Device Portal HTTPS Endpoint</div>
+                    <div className="font-semibold text-white">Xbox 设备门户 HTTPS 地址</div>
                     <div className="text-xs font-mono text-[#9e9699] mt-0.5">
-                      https://192.168.1.84:{devSettings.devPortalPort} (SSL Pinning Enabled)
+                      https://192.168.1.84:{devSettings.devPortalPort} （已启用 SSL 证书固定）
                     </div>
                   </div>
                   <button
@@ -701,15 +701,15 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                         : 'bg-white/10 text-white'
                     }`}
                   >
-                    {devSettings.devPortalHttps ? 'Listening' : 'Stopped'}
+                    {devSettings.devPortalHttps ? '正在监听' : '已停止'}
                   </button>
                 </div>
 
                 <div className="py-3.5 flex items-center justify-between">
                   <div>
-                    <div className="font-semibold text-white">SMB Network Share (DevelopmentFiles)</div>
+                    <div className="font-semibold text-white">SMB 网络共享 (DevelopmentFiles)</div>
                     <div className="text-xs font-mono text-[#9e9699] mt-0.5">
-                      \\192.168.1.84\DevelopmentFiles · Mapped to E:\ & D:\Tiramisu
+                      共享路径映射至开发目录及游戏目录
                     </div>
                   </div>
                   <button
@@ -723,13 +723,13 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                         : 'bg-white/10 text-white'
                     }`}
                   >
-                    {devSettings.smbShareEnabled ? 'Mounted' : 'Unmounted'}
+                    {devSettings.smbShareEnabled ? '已挂载' : '未挂载'}
                   </button>
                 </div>
 
                 <div className="py-3.5 flex items-center justify-between">
                   <div>
-                    <div className="font-semibold text-white">Local FTP Game Transfer Daemon</div>
+                    <div className="font-semibold text-white">本地 FTP 游戏传输服务</div>
                     <div className="text-xs font-mono text-[#9e9699] mt-0.5">
                       ftp://xboxdev@192.168.1.84:{devSettings.ftpPort}/D/Tiramisu/Games
                     </div>
@@ -745,7 +745,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                         : 'bg-white/10 text-white'
                     }`}
                   >
-                    {devSettings.ftpServerEnabled ? 'Port 2121 Active' : 'Disabled'}
+                    {devSettings.ftpServerEnabled ? '端口 2121 已启用' : '已禁用'}
                   </button>
                 </div>
               </div>
@@ -757,10 +757,10 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-xl font-bold text-white">
-                    UWP AppX & USB 3.2 Game Directory Scanner
+                    UWP AppX 与 USB 3.2 游戏目录扫描
                   </h2>
                   <p className="text-xs text-[#a8a0a3] mt-0.5">
-                    Scans D:\Tiramisu\Games and E:\DevelopmentFiles\WindowsApps for executables and cover art
+                    在游戏和应用目录中搜索可执行文件及封面
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -769,20 +769,20 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     onClick={() =>
                       setScanLog((prev) => [
                         ...prev,
-                        `[Scanner] Indexed D:\\Tiramisu\\Games — Found ${allGames.length} titles (412.6 GB verified)`,
+                        `[扫描器] 已建立游戏目录索引，找到 ${allGames.length} 款游戏（已验证 412.6 GB）`,
                       ])
                     }
                     className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Rescan Drives</span>
+                    <span>重新扫描存储设备</span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenRegisterPackageWindow}
                     className="px-4 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
                   >
-                    + Register Manual Path
+                    手动添加路径
                   </button>
                 </div>
               </div>
@@ -803,23 +803,23 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-xl font-bold text-white">
-                    Xbox Wireless Controller (XInput & W3C Gamepad API)
+                    Xbox 无线手柄（XInput 与 W3C 手柄接口）
                   </h2>
                   <p className="text-xs text-[#a8a0a3] mt-0.5">
-                    Live input bridge for Xbox Series X|S Dev Mode WebView2 & native game passthrough
+                    开发者模式下 WebView2 和原生游戏的实时输入桥接
                   </p>
                 </div>
                 <span className="text-xs font-mono text-[#cbbab5] tabular-nums">
                   {gamepadTelemetry.connected
-                    ? `Hardware Connected: ${gamepadTelemetry.id}`
-                    : 'Port 0: Xbox Wireless Controller Ready'}
+                    ? `已连接设备 ${gamepadTelemetry.id}`
+                    : '端口 0 · Xbox 无线手柄已就绪'}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
                   <div className="text-xs font-semibold text-[#b5aeb0]">
-                    Interactive Button Passthrough Test
+                    交互式按键传递测试
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'D-Pad', 'Menu'].map(
@@ -845,31 +845,31 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     )}
                   </div>
                   <p className="text-xs font-mono text-[#9e9699] tabular-nums">
-                    Last Input Event:{' '}
+                    最近输入{' '}
                     {gamepadTelemetry.pressedButtons.join(', ') ||
                       simulatedButton ||
-                      'None (Press controller button or click above)'}
+                      '暂无（按下手柄按键或点击上方按钮）'}
                   </p>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3 text-xs tabular-nums">
                   <div className="font-semibold text-[#b5aeb0]">
-                    Analog Sticks & Impulse Triggers
+                    模拟摇杆与振动扳机
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9e9699]">Left Stick (LX / LY)</span>
+                    <span className="text-[#9e9699]">左摇杆 (LX / LY)</span>
                     <span className="font-mono text-white">
                       {gamepadTelemetry.leftStickX} / {gamepadTelemetry.leftStickY}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9e9699]">Right Stick (RX / RY)</span>
+                    <span className="text-[#9e9699]">右摇杆 (RX / RY)</span>
                     <span className="font-mono text-white">
                       {gamepadTelemetry.rightStickX} / {gamepadTelemetry.rightStickY}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9e9699]">Deadzone Threshold</span>
+                    <span className="text-[#9e9699]">死区阈值</span>
                     <span className="font-mono text-white">
                       {devSettings.controllerDeadzonePct}%
                     </span>
@@ -884,10 +884,10 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-xl font-bold text-white">
-                    Shader Cache
+                    着色器缓存
                   </h2>
                   <p className="text-xs text-[#a8a0a3] mt-0.5">
-                    Compiled shaders are cached on this console as games run, so later launches skip recompiling them. There are no precompiled archives to manage.
+                    游戏运行时，主机会缓存已编译的着色器，后续启动时可直接复用。无需管理预编译包。
                   </p>
                 </div>
                 <button
@@ -895,7 +895,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   onClick={onOpenStorageWindow}
                   className="px-4 py-2 rounded-full tiramisu-pill-accent text-xs font-bold cursor-pointer"
                 >
-                  Open Partition Manager Window
+                  打开分区管理窗口
                 </button>
               </div>
 
@@ -905,11 +905,11 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     <div>
                       <div className="font-semibold text-white">{g.title}</div>
                       <div className="text-xs font-mono text-[#9e9699]">
-                        Cache fills in the first time this game runs
+                        首次运行此游戏时生成缓存
                       </div>
                     </div>
                     <span className="text-xs font-mono text-[#cbbab5] tabular-nums">
-                      On first launch
+                      首次启动时
                     </span>
                   </div>
                 ))}
@@ -918,8 +918,8 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
           )}
 
           <div className="pt-4 border-t border-white/10 flex items-center justify-between text-xs text-[#9e9699] font-mono">
-            <span>TARGET HARDWARE: {devSettings.consoleModel.toUpperCase()}</span>
-            <span>UWP EXCLUSIVE GAME MODE (13.5 GB RAM)</span>
+            <span>目标硬件 {devSettings.consoleModel.toUpperCase()}</span>
+            <span>UWP 游戏专用模式（示例值 13.5 GB）</span>
           </div>
         </section>
       </div>
@@ -936,18 +936,18 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         <div className="space-y-1.5">
           <div className="px-1 mb-3">
             <h1 className="text-[18px] font-bold tracking-tight text-white">
-              System Settings
+              系统设置
             </h1>
             <p className="text-xs text-[#9e9699] mt-0.5">
-              Tiramisu UWP Shell & Xbox Dev Mode Config
+              Tiramisu 界面与 Xbox 开发者模式配置
             </p>
           </div>
 
           {[
-            { id: 'sandbox', label: 'Dev Mode & Sandbox' },
-            { id: 'display', label: 'Display, VRR & HDR' },
-            { id: 'controller', label: 'Controller & Input' },
-            { id: 'shell', label: 'Dashboard Appearance' },
+            { id: 'sandbox', label: '开发模式与沙盒' },
+            { id: 'display', label: '显示、可变刷新率与 HDR' },
+            { id: 'controller', label: '手柄与输入' },
+            { id: 'shell', label: '主界面外观' },
           ].map((cat) => {
             const active = settingsCategory === cat.id;
             return (
@@ -972,8 +972,8 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         </div>
 
         <div className="pt-3 border-t border-white/10 text-xs font-mono text-[#9e9699] px-1">
-          <div>BUILD: Tiramisu UWP 2.4.0</div>
-          <div className="mt-0.5">ARCH: x86_64 · DirectX 12.2</div>
+          <div>界面示例 · Tiramisu UWP</div>
+          <div className="mt-0.5">架构 · x86_64 · DirectX 12.2</div>
         </div>
       </aside>
 
@@ -982,17 +982,17 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         {settingsCategory === 'sandbox' && (
           <div className="divide-y divide-white/10">
             <div className="pb-4">
-              <h2 className="text-xl font-bold text-white">Xbox Dev Mode & Hardware Target</h2>
+              <h2 className="text-xl font-bold text-white">Xbox 开发者模式与目标硬件</h2>
               <p className="text-xs text-[#a8a0a3] mt-0.5">
-                Configure retail Dev Mode memory allocation and default NTFS USB 3.2 mount points
+                设置开发模式内存分配和 USB 3.2 NTFS 默认挂载位置
               </p>
             </div>
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Target Console Hardware Profile</div>
+                <div className="text-sm font-semibold text-white">目标主机型号</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Adjusts default internal render resolution and memory ceiling (16GB Series X vs 10GB Series S)
+                  根据主机型号调整默认渲染分辨率和内存上限
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -1020,13 +1020,13 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Default Game Installation Drive</div>
+                <div className="text-sm font-semibold text-white">默认游戏安装位置</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Primary volume for loose PC game directories and virtual mod mounts
+                  存放 PC 游戏目录和虚拟模组的主要存储卷
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
-                {(['External USB 3.2 (D:\\)', 'Internal NVMe (E:\\)'] as const).map((drv) => (
+                {(['外接 USB 3.2 (D:\\)', '内置 NVMe (E:\\)'] as const).map((drv) => (
                   <button
                     key={drv}
                     type="button"
@@ -1045,9 +1045,9 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Auto-Mount USB 3.2 NTFS Media on Boot</div>
+                <div className="text-sm font-semibold text-white">启动时自动挂载 USB 3.2 NTFS 设备</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Automatically grants UWP broadFileSystemAccess permission to D:\Tiramisu
+                  模拟对游戏目录的文件系统访问
                 </div>
               </div>
               <button
@@ -1061,7 +1061,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.autoMountUsb ? 'Enabled' : 'Disabled'}
+                {devSettings.autoMountUsb ? '已启用' : '已禁用'}
               </button>
             </div>
           </div>
@@ -1070,17 +1070,17 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         {settingsCategory === 'display' && (
           <div className="divide-y divide-white/10">
             <div className="pb-4">
-              <h2 className="text-xl font-bold text-white">Display, VRR & HDMI 2.1 Output</h2>
+              <h2 className="text-xl font-bold text-white">显示、可变刷新率与 HDMI 2.1 输出</h2>
               <p className="text-xs text-[#a8a0a3] mt-0.5">
-                Configure DirectX 12 swapchain presentation resolution, 120Hz VRR, and HDR10 luminance
+                配置 DirectX 12 交换链分辨率、120 Hz 可变刷新率和 HDR10 亮度
               </p>
             </div>
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Swapchain Output Resolution</div>
+                <div className="text-sm font-semibold text-white">交换链输出分辨率</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Target backbuffer resolution passed to CoreWindow / SwapChainPanel
+                  传给 CoreWindow 或 SwapChainPanel 的后备缓冲区分辨率
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -1103,9 +1103,9 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Refresh Rate & VRR Ceiling</div>
+                <div className="text-sm font-semibold text-white">刷新率与可变刷新率上限</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Requires HDMI 2.1 or 120Hz display mode enabled in Xbox OS TV & Display Options
+                  需支持 HDMI 2.1 或在 Xbox 电视和显示选项中开启 120 Hz
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -1128,9 +1128,9 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Xbox Auto HDR & HGIG Tone Mapping</div>
+                <div className="text-sm font-semibold text-white">Xbox 自动 HDR 与 HGIG 色调映射</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Upconverts SDR DirectX 11/12 swapchains to 10-bit HDR10 Rec.2020
+                  将 DirectX 11/12 的 SDR 画面转换为 10 位 HDR10 Rec.2020
                 </div>
               </div>
               <button
@@ -1140,7 +1140,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                   devSettings.autoHdr ? 'tiramisu-pill-accent' : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.autoHdr ? 'Active' : 'Off'}
+                {devSettings.autoHdr ? '开启' : '关闭'}
               </button>
             </div>
           </div>
@@ -1149,17 +1149,17 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         {settingsCategory === 'controller' && (
           <div className="divide-y divide-white/10">
             <div className="pb-4">
-              <h2 className="text-xl font-bold text-white">Controller & Navigation</h2>
+              <h2 className="text-xl font-bold text-white">手柄与导航</h2>
               <p className="text-xs text-[#a8a0a3] mt-0.5">
-                Configure Xbox Wireless Controller stick deadzones and Impulse Trigger haptics
+                调整 Xbox 无线手柄摇杆死区和扳机振动
               </p>
             </div>
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Analog Stick Inner Deadzone</div>
+                <div className="text-sm font-semibold text-white">摇杆内部死区</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Filters micro-drift before forwarding axes to WebView2 and XInput
+                  向 WebView2 和 XInput 传递数据前过滤轻微漂移
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
@@ -1182,9 +1182,9 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Impulse Trigger & Rumble Passthrough</div>
+                <div className="text-sm font-semibold text-white">扳机与手柄振动传递</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  Maps Windows.Gaming.Input 4-motor trigger vibration to PC XInput calls
+                  将四电机扳机振动映射到 PC 的 XInput 调用
                 </div>
               </div>
               <button
@@ -1200,7 +1200,7 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
                     : 'bg-white/10 text-white'
                 }`}
               >
-                {devSettings.controllerVibration ? 'Enabled' : 'Disabled'}
+                {devSettings.controllerVibration ? '已启用' : '已禁用'}
               </button>
             </div>
           </div>
@@ -1209,23 +1209,23 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         {settingsCategory === 'shell' && (
           <div className="divide-y divide-white/10">
             <div className="pb-4">
-              <h2 className="text-xl font-bold text-white">Dashboard Appearance</h2>
+              <h2 className="text-xl font-bold text-white">主界面外观</h2>
               <p className="text-xs text-[#a8a0a3] mt-0.5">
-                Choose how the featured artwork changes as you browse.
+                选择浏览时精选图片的切换方式。
               </p>
             </div>
 
             <div className="py-4 flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm font-semibold text-white">Motion</div>
+                <div className="text-sm font-semibold text-white">动态效果</div>
                 <div className="text-xs text-[#9e9699] mt-0.5">
-                  The dashboard also follows your system motion preference.
+                  主界面也会遵循系统的动态效果偏好。
                 </div>
               </div>
               <div className="flex items-center gap-1.5 bg-white/[0.05] p-1 rounded-full border border-white/10">
                 {(['subtle', 'reduced'] as const).map((mode) => (
                   <button
-                    key={mode}
+                    key={mode === 'subtle' ? '轻微' : '减少'}
                     type="button"
                     onClick={() => onUpdateDevSettings({ motion: mode })}
                     aria-pressed={devSettings.motion === mode}
@@ -1244,8 +1244,8 @@ export const SecondaryViews: React.FC<SecondaryViewsProps> = ({
         )}
 
         <div className="pt-4 border-t border-white/10 flex items-center justify-between text-xs text-[#9e9699]">
-          <span>Changes apply to this preview</span>
-          <span className="font-mono text-[#cbbab5]">[B] Return Home</span>
+          <span>更改仅应用于本次预览</span>
+          <span className="font-mono text-[#cbbab5]">[B] 返回主页</span>
         </div>
       </section>
     </div>

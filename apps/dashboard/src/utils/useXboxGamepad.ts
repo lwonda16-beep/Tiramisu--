@@ -39,7 +39,7 @@ interface UseXboxGamepadCallbacks {
 export function useXboxGamepad(callbacks?: UseXboxGamepadCallbacks): GamepadTelemetry {
   const [telemetry, setTelemetry] = useState<GamepadTelemetry>({
     connected: false,
-    id: 'Xbox Wireless Controller (Standard XInput)',
+    id: 'Xbox 无线手柄（标准 XInput）',
     leftStickX: 0,
     leftStickY: 0,
     rightStickX: 0,
@@ -67,7 +67,7 @@ export function useXboxGamepad(callbacks?: UseXboxGamepadCallbacks): GamepadTele
         activePad.buttons.forEach((btn, idx) => {
           if (btn.pressed) {
             currentPressed.add(idx);
-            const label = BUTTON_NAMES[idx] || `Btn${idx}`;
+            const label = BUTTON_NAMES[idx] || `按键${idx}`;
             pressedLabels.push(label);
 
             if (!prevPressedRef.current.has(idx)) {
@@ -80,7 +80,7 @@ export function useXboxGamepad(callbacks?: UseXboxGamepadCallbacks): GamepadTele
 
         setTelemetry({
           connected: true,
-          id: activePad.id || 'Xbox Wireless Controller',
+          id: activePad.id || 'Xbox 无线手柄',
           leftStickX: Number((activePad.axes[0] || 0).toFixed(2)),
           leftStickY: Number((activePad.axes[1] || 0).toFixed(2)),
           rightStickX: Number((activePad.axes[2] || 0).toFixed(2)),
