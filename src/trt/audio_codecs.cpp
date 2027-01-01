@@ -14,22 +14,9 @@
 #include <cstring>
 #include <vector>
 
+// Canonical stb_vorbis declarations + stb_vorbis_info layout asserts.
+#include "stb_vorbis_abi.h"
 extern "C" {
-typedef struct stb_vorbis stb_vorbis;
-typedef struct {
-  unsigned int sample_rate;
-  int channels;
-  unsigned int setup_memory_required;
-  unsigned int setup_temp_memory_required;
-  unsigned int temp_memory_required;
-  int max_frame_size;
-} stb_vorbis_info;
-stb_vorbis* stb_vorbis_open_memory(const unsigned char* data, int len,
-                                   int* error_ret, const void* alloc);
-void stb_vorbis_close(stb_vorbis* f);
-stb_vorbis_info stb_vorbis_get_info(stb_vorbis* f);
-int stb_vorbis_get_frame_short_interleaved(stb_vorbis* f, int num_c,
-                                           short* buffer, int num_shorts);
 #include "vendor_dr_mp3.h"
 }
 

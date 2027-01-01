@@ -68,6 +68,12 @@ int fail(const char* detail) {
 // Shared mod assembly search dir builder for UWP and Linux Mono hosts.
 static std::vector<std::string> g_mono_mod_search_dirs;
 
+// FNA/XNA substitute assembly dirs (highest priority first). Filled from
+// cfg->assemblies_path + the game dir (+ the packaged <install>/fna on UWP).
+// Used by the managed preload hook to remap XNA/MonoGame references to the
+// FNA substitutes instead of only searching the game directory.
+static std::vector<std::string> g_fna_assembly_dirs;
+
 bool mono_file_readable(const std::string& p) {
 #ifdef _WIN32
   const DWORD a = GetFileAttributesA(p.c_str());
@@ -122,6 +128,113 @@ void build_mono_mod_search_dirs(const trt_mono_config* cfg,
       }
     }
   }
+}
+
+// ---- managed assembly remap (platform-independent) ----
+// XNA 4.0 and MonoGame titles reference different assembly names, but FNA
+// implements the same Microsoft.Xna.Framework namespaces in one core
+// assembly (built as Microsoft.Xna.Framework.dll). A title that references
+// MonoGame.Framework (or FNA) would otherwise fail to bind because the
+// substitute is named Microsoft.Xna.Framework. The preload hook maps those
+// names before the default search, so one FNA build serves both families:
+//   Celeste / Fez / Axiom Verge / Rogue Legacy   -> Microsoft.Xna.Framework
+//   TowerFall / Owlboy (MonoGame)                -> MonoGame.Framework
+// Only names that are exact aliases are mapped; the XNA sub-assemblies
+// (.Graphics, .Game, .Input.Touch, ...) keep their normal names.
+std::string managed_simple_name(const char* nm) {
+  if (!nm || !*nm) return std::string();
+  std::string s = nm;
+  const size_t slash = s.find_last_of("/\\");
+  if (slash != std::string::npos) s.erase(0, slash + 1);
+  if (s.size() > 4) {
+    const std::string ext = s.substr(s.size() - 4);
+    if ((ext == ".dll" || ext == ".DLL" || ext == ".exe" || ext == ".EXE" ||
+         ext == ".Dll" || ext == ".Exe")) {
+      s.erase(s.size() - 4);
+    }
+  }
+  return s;
+}
+
+bool managed_name_equals(const std::string& simple, const char* wanted) {
+  if (!wanted) return false;
+  const std::string w = managed_simple_name(wanted);
+  if (simple.size() != w.size()) return false;
+  for (size_t i = 0; i < simple.size(); ++i) {
+    char a = simple[i], b = w[i];
+    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+    if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+    if (a != b) return false;
+  }
+  return true;
+}
+
+const char* managed_assembly_alias(const char* requested) {
+  const std::string simple = managed_simple_name(requested);
+  if (simple.empty()) return nullptr;
+  if (managed_name_equals(simple, "MonoGame.Framework") ||
+      managed_name_equals(simple, "FNA")) {
+    return "Microsoft.Xna.Framework";
+  }
+  return nullptr;
+}
+
+void add_fna_search_dir(std::vector<std::string>* dirs, const std::string& raw,
+                        char path_sep) {
+  if (!dirs || raw.empty()) return;
+  std::string d = raw;
+  for (char& c : d) {
+    if (c == '/' || c == '\\') c = path_sep;
+  }
+  while (d.size() > 1 && (d.back() == '/' || d.back() == '\\')) d.pop_back();
+  if (!mono_dir_exists(d)) return;
+  for (const auto& existing : *dirs) {
+    if (existing == d) return;
+  }
+  dirs->push_back(std::move(d));
+}
+
+void add_fna_search_path(std::vector<std::string>* dirs, const char* paths,
+                         char list_sep, char path_sep) {
+  if (!dirs || !paths || !*paths) return;
+  const std::string all = paths;
+  size_t start = 0;
+  while (start <= all.size()) {
+    const size_t end = all.find(list_sep, start);
+    const std::string part =
+        all.substr(start, end == std::string::npos ? std::string::npos
+                                                   : end - start);
+    add_fna_search_dir(dirs, part, path_sep);
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+}
+
+// The game's own directory is the first FNA search dir: a title that ships
+// its own FNA/MonoGame assemblies beside the exe wins over the packaged
+// fallback.
+void add_game_dir(std::vector<std::string>* dirs, const char* exe_path,
+                  char path_sep) {
+  if (!dirs || !exe_path || !*exe_path) return;
+  const char* slash = nullptr;
+  for (const char* p = exe_path; *p; ++p) {
+    if (*p == '/' || *p == '\\') slash = p;
+  }
+  if (!slash) {
+    add_fna_search_dir(dirs, ".", path_sep);
+  } else if (slash == exe_path) {
+    add_fna_search_dir(dirs, std::string(1, path_sep), path_sep);
+  } else {
+    add_fna_search_dir(dirs, std::string(exe_path, (size_t)(slash - exe_path)),
+                       path_sep);
+  }
+}
+
+void build_fna_search_dirs(const char* exe_path, const char* fna_path,
+                           char list_sep, char path_sep) {
+  g_fna_assembly_dirs.clear();
+  add_game_dir(&g_fna_assembly_dirs, exe_path, path_sep);
+  add_fna_search_path(&g_fna_assembly_dirs, fna_path, list_sep, path_sep);
 }
 
 u16 rd16(const u8* p) {
@@ -429,7 +542,7 @@ MonoAssembly* mod_assembly_preload_uwp(MonoAssemblyName* aname,
   (void)assemblies_path;
   (void)user_data;
   static thread_local bool s_in_hook = false;
-  if (s_in_hook || !aname || g_mono_mod_search_dirs.empty()) return nullptr;
+  if (s_in_hook || !aname) return nullptr;
   const char* nm = mono_assembly_name_get_name(aname);
   if (!nm || !nm[0]) return nullptr;
   s_in_hook = true;
@@ -453,8 +566,32 @@ MonoAssembly* mod_assembly_preload_uwp(MonoAssemblyName* aname,
       }
     }
   }
+  // XNA/MonoGame/FNA alias remap: try the requested name first (a title's
+  // own assembly beside the exe), then the FNA substitute name.
+  const char* alias = managed_assembly_alias(nm);
+  if (alias && !g_fna_assembly_dirs.empty()) {
+    const char* wanted[2] = {nm, alias};
+    for (int wi = 0; wi < 2 && !res; ++wi) {
+      for (const auto& dir : g_fna_assembly_dirs) {
+        for (int ei = 0; ei < (has_ext ? 1 : 2) && !res; ++ei) {
+          const char* ext = has_ext ? "" : (ei == 0 ? ".dll" : ".exe");
+          std::string cand = dir + "\\" + wanted[wi] + ext;
+          if (!mono_file_readable(cand)) continue;
+          MonoImageOpenStatus st = MONO_IMAGE_OK;
+          res = mono_assembly_open(cand.c_str(), &st);
+          if (res) {
+            char line[512];
+            std::snprintf(line, sizeof(line), "mono fna remap: %s -> %s",
+                          nm, cand.c_str());
+            mono_log(line);
+            break;
+          }
+        }
+      }
+    }
+  }
   s_in_hook = false;
-  return nullptr;
+  return res;
 }
 
 // UTF-16 -> UTF-8 (for the path from GetModuleFileNameW). The buffer is
@@ -624,6 +761,7 @@ extern "C" int trt_mono_run(const trt_mono_config* cfg,
     if (!combined_asm_path.empty()) {
       mono_set_assemblies_path(combined_asm_path.c_str());
     }
+    build_fna_search_dirs(cfg->exe_path, base_asm ? base_asm : "", ';', '\\');
   }
   {
     char line[2300];
@@ -1018,10 +1156,11 @@ MonoAssembly* mod_assembly_preload_linux(MonoAssemblyName* aname,
   (void)assemblies_path;
   (void)user_data;
   static thread_local bool s_in_hook = false;
-  if (s_in_hook || !aname || g_mono_mod_search_dirs.empty()) return nullptr;
+  if (s_in_hook || !aname) return nullptr;
   const char* nm = g_mono.p_mono_assembly_name_get_name(aname);
   if (!nm || !nm[0]) return nullptr;
   s_in_hook = true;
+  MonoAssembly* res = nullptr;
   const bool has_ext = mono_has_module_ext(nm);
   for (const auto& dir : g_mono_mod_search_dirs) {
     for (int ei = 0; ei < (has_ext ? 1 : 2); ++ei) {
@@ -1029,7 +1168,7 @@ MonoAssembly* mod_assembly_preload_linux(MonoAssemblyName* aname,
       std::string cand = dir + "/" + nm + ext;
       if (mono_file_readable(cand)) {
         MonoImageOpenStatus st = MONO_IMAGE_OK;
-        MonoAssembly* res = g_mono.p_mono_assembly_open(cand.c_str(), &st);
+        res = g_mono.p_mono_assembly_open(cand.c_str(), &st);
         if (res) {
           char line[512];
           std::snprintf(line, sizeof(line), "mono mod override: %s -> %s",
@@ -1041,8 +1180,32 @@ MonoAssembly* mod_assembly_preload_linux(MonoAssemblyName* aname,
       }
     }
   }
+  // XNA/MonoGame/FNA alias remap: try the requested name first (a title's
+  // own assembly beside the exe), then the FNA substitute name.
+  const char* alias = managed_assembly_alias(nm);
+  if (alias && !g_fna_assembly_dirs.empty()) {
+    const char* wanted[2] = {nm, alias};
+    for (int wi = 0; wi < 2 && !res; ++wi) {
+      for (const auto& dir : g_fna_assembly_dirs) {
+        for (int ei = 0; ei < (has_ext ? 1 : 2) && !res; ++ei) {
+          const char* ext = has_ext ? "" : (ei == 0 ? ".dll" : ".exe");
+          std::string cand = dir + "/" + wanted[wi] + ext;
+          if (!mono_file_readable(cand)) continue;
+          MonoImageOpenStatus st = MONO_IMAGE_OK;
+          res = g_mono.p_mono_assembly_open(cand.c_str(), &st);
+          if (res) {
+            char line[512];
+            std::snprintf(line, sizeof(line), "mono fna remap: %s -> %s",
+                          nm, cand.c_str());
+            mono_log(line);
+            break;
+          }
+        }
+      }
+    }
+  }
   s_in_hook = false;
-  return nullptr;
+  return res;
 }
 
 bool load_libmono(const char* explicit_path, char* detail, size_t detail_cap) {
@@ -1156,6 +1319,9 @@ extern "C" int trt_mono_run(const trt_mono_config* cfg,
     if (!combined_asm_path.empty()) {
       api.p_mono_set_assemblies_path(combined_asm_path.c_str());
     }
+    build_fna_search_dirs(cfg->exe_path,
+                          cfg->assemblies_path ? cfg->assemblies_path : "", ':',
+                          '/');
   }
 
   // Interpreter mode (no JIT) must be selected before mono_jit_init.

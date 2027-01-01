@@ -1322,6 +1322,19 @@ clang++ -std=c++20 -O2 -Wall -no-pie \
   -o "$out/test_fsb5_sanity"
 "$out/test_fsb5_sanity"
 
+# --- 43d. FSB5 Vorbis + stb_vorbis_info layout/decode: offline, no game. ---
+#          The 4-byte-short struct re-declaration that overflowed the caller's
+#          stack is impossible now: every bridge shares stb_vorbis_abi.h (with
+#          static_asserts), and this test compares the canonical layout against
+#          the real vendored definition, then decodes a known Ogg both directly
+#          and through an FSB5 Vorbis container (twice, byte-identical PCM).
+clang -O2 -Wall -DSTB_VORBIS_NO_STDIO -fno-pie -c \
+  tests/test_stb_vorbis_layout.c -o "$out/test_stb_vorbis_layout.o"
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -no-pie \
+  tests/test_fsb5_vorbis.cpp "$out/test_stb_vorbis_layout.o" \
+  "$out/libtrt.a" -lpthread -o "$out/test_fsb5_vorbis"
+"$out/test_fsb5_vorbis" "$here/tests/fixtures/audio/sine22050.ogg"
+
 # --- 44. loader fuzzer: malformed PEs must fail NAMED, never crash the host
 #         (the launch path reads untrusted game files) ---
 clang++ -std=c++20 -O2 -Wall -no-pie \
@@ -1396,6 +1409,26 @@ if command -v mcs >/dev/null && [[ -f "$MONO_LIB" ]]; then
   LD_LIBRARY_PATH="$here/third_party/fna3d/out:$here/third_party/faudio/out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   timeout 30 "$out/test_fna_platform" "$out/probe_fna_platform.exe" \
     "$here/third_party/fna/out" "$MONO_LIB" env
+  # Multi-title assembly remap: titles referencing MonoGame.Framework or the
+  # newer FNA.dll are mapped to FNA's Microsoft.Xna.Framework core. The stub
+  # reference DLLs live in a subdir the runtime never searches, so the probe
+  # can only bind by going through the preload-hook alias.
+  mkdir -p "$out/fna_alias_refs"
+  mcs -target:library -out:"$out/fna_alias_refs/MonoGame.Framework.dll" \
+    tests/alias_stub.cs
+  mcs -target:library -out:"$out/fna_alias_refs/FNA.dll" \
+    tests/alias_stub.cs
+  mcs -out:"$out/probe_monogame_alias.exe" \
+    -r:"$out/fna_alias_refs/MonoGame.Framework.dll" tests/probe_alias_title.cs
+  mcs -out:"$out/probe_fna_alias.exe" \
+    -r:"$out/fna_alias_refs/FNA.dll" tests/probe_alias_title.cs
+  clang++ -std=c++20 -O2 -Wall -no-pie -rdynamic \
+    tests/test_fna_alias.cpp "$out/libtrt.a" -ldl -lpthread \
+    -o "$out/test_fna_alias"
+  timeout 30 "$out/test_fna_alias" "$out/probe_monogame_alias.exe" \
+    "$here/third_party/fna/out" "$MONO_LIB"
+  timeout 30 "$out/test_fna_alias" "$out/probe_fna_alias.exe" \
+    "$here/third_party/fna/out" "$MONO_LIB"
 else
   echo "SKIP fna/platform: mcs or libmono missing"
 fi

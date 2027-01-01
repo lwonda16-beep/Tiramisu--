@@ -11,6 +11,19 @@
 - **Docs:** added the 2026-12-30 entry to `docs/work-log.md` and
   corrected the README/known-issues claims that still described Celeste as
   playable on 0.2.71.0.
+- **FNA/MonoGame launcher:** `src/trt/mono_host.cpp` now aliases managed
+  references named `MonoGame.Framework` or `FNA` to the packaged FNA
+  `Microsoft.Xna.Framework` core (a game-local assembly still wins). Offline
+  `test_fna_alias` probes cover both alias names, and `test_fna_platform`
+  remains 68/68. The FNA binding probe now runs under the gate's saved Mono
+  6.12 assembly dir when 6.8 is bind-mounted for runtime tests.
+- **FSB5 Vorbis ABI regression:** all `stb_vorbis` callers now share
+  `src/trt/stb_vorbis_abi.h` with `static_assert`s pinning the 24-byte
+  `stb_vorbis_info` layout. New `test_stb_vorbis_layout` +
+  `test_fsb5_vorbis` compare the canonical layout against the vendored 1.24
+  definition and decode a fixture through both Ogg and an FSB5 Vorbis
+  container, including 32 byte-identical repeat decodes. `fsb_decode` remains
+  off by default pending on-device verification.
 
 ## [0.2.5.12] — Cuphead rendering and input
 
