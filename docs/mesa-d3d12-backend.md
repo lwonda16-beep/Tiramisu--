@@ -62,3 +62,21 @@ Built via `third_party/mesa/build-mesa-d3d12.sh`:
 3. **Mesa UWP patchset**: Patch the 3 small path/version helpers (`d3d12_screen.cpp`, `dzn_device.c`, `dxil_validator.cpp`) and `src/util/u_debug_symbol.c` to guard desktop-only calls behind `WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)` and emit `BYPASS_HASH` in `dxil_container.c`.
 4. **D3D12 device/queue sharing & memory hooks**: Pass Tiramisu's `g_d3d12_device` into Mesa's `d3d12_screen` / `dzn_device` and hook `CreateCommittedResource` into `trt_mesa_budget_charge_gpu`.
 5. **MSIX packaging + real Xbox Series X|S console verification**: Package UWP-built Mesa DLLs (and Agility SDK >= 1.615 if available) in `tools/build-host.sh`, test Geometry Dash (OpenGL) and a Vulkan title on console, and verify `swapchain_restore_d3d11()` on guest exit.
+
+## UWP (`WINAPI_FAMILY_APP`) Port & PE Audit
+
+Mesa 26.3.3 builds cleanly under `-DWINAPI_FAMILY=WINAPI_FAMILY_APP` using `third_party/mesa/build-mesa-d3d12.sh --target=uwp` together with `third_party/mesa/patches/0001-tiramisu-uwp-d3d12-glon12-dozen.patch` and `third_party/mesa/uwp-shims/mesa_uwp_shim.h`.
+
+All five x86_64 UWP PE DLLs link cleanly and pass `llvm-objdump -p` import auditing with **zero** desktop-only imports (no `GDI32.dll`, `USER32.dll`, `SHELL32.dll`, `VERSION.dll`, `ADVAPI32.dll`, or `dbghelp.dll`):
+
+- `opengl32.dll` (WGL/GL frontend)
+- `libgallium_wgl.dll` (Gallium D3D12 / GLOn12; exports `tiramisu_mesa_set_external_d3d12` and `tiramisu_mesa_set_budget_callbacks`)
+- `vulkan_dzn.dll` (Vulkan 1.2 Dozen ICD; exports `tiramisu_mesa_set_external_d3d12` and `tiramisu_mesa_set_budget_callbacks`)
+- `spirv_to_dxil.dll` (SPIR-V -> DXIL compiler)
+- `z-1.dll` (zlib)
+
+## Process-Wide Backend Latch & Capability Gating
+
+- **Single backend per process (no split dispatch):** `src/trt/mesa_backend.cpp` latches the OpenGL and Vulkan backend choice once on first use. When Mesa is latched, `resolve_module_export` (`src/trt/module_table.cpp`), `trt_gl_find_proc` / `wglGetProcAddress` (`src/trt/bridge_opengl32.cpp`), and `trt_vkCreateInstance` / `trt_vkGetInstanceProcAddr` / `trt_vkGetDeviceProcAddr` (`src/trt/bridge_vulkan.cpp`) route every export (`glClear`, `glDrawArrays`, `vkCreateInstance`, etc.) exclusively to the Mesa ICD with zero fallback to the D3D11 bridges.
+- **UWP WGL loading gate:** `src/host/mesa_backend.hpp` gates loading `mesa_opengl32.dll` / `libgallium_wgl.dll` on UWP behind `TIRAMISU_MESA_UWP_WGL_READY` (defaults to `0` on UWP until packaged) plus a runtime capability check confirming `tiramisu_mesa_set_external_d3d12` and `tiramisu_mesa_set_budget_callbacks` are exported.
+- **Offline verification:** `tests/test_mesa_backend.cpp` links against `tests/out/libtrt.a` in `tools/build-test.sh` (test #79). Real Xbox Dev Mode on-console validation remains pending until deployed to hardware.

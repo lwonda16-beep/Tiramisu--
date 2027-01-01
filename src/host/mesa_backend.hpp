@@ -1,257 +1,340 @@
 // tiramisu/src/host/mesa_backend.hpp
-// UWP host loader & CoreWindow swapchain bridge for Mesa D3D12 ICDs:
-//   - GLOn12 (d3d12 Gallium): opengl32.dll / libgallium_wgl.dll
-//   - Dozen  (dzn Vulkan):    vulkan_dzn.dll
+// Host-side loader for optional Mesa D3D12 ICDs (GLOn12 opengl32/libgallium_wgl
+// and Dozen vulkan_dzn) sharing Tiramisu's D3D12 device, CoreWindow
+// IDXGISwapChain1, DXIL signing probe, and 5120 MB GPU memory budget.
 //
-// Header-only matching src/host/gl_backend.hpp and src/host/vk_backend.hpp;
-// bound in src/host/swapchain.cpp. Only activates when the user selects
-// gl_backend=mesa|auto or vk_backend=mesa|auto (or TIRAMISU_*_BACKEND env);
-// default remains the proven D3D11 path.
-#ifndef TIRAMISU_HOST_MESA_BACKEND_HPP
-#define TIRAMISU_HOST_MESA_BACKEND_HPP
+// UWP WGL DLL loading is gated on BOTH:
+//   1. Build-time capability flag TIRAMISU_MESA_UWP_WGL_READY (defaults to 0
+//      on UWP until the UWP build of mesa_opengl32.dll + libgallium_wgl.dll
+//      is explicitly packaged and enabled), AND
+//   2. Runtime capability check verifying that the loaded UWP DLL exports
+//      tiramisu_mesa_set_external_d3d12 and tiramisu_mesa_set_budget_callbacks.
+// If any gate fails, the host cleanly unloads and leaves D3D11 active.
+#pragma once
 
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
-#endif
+#include <windows.h>
 
 #include "../trt/mesa_backend.h"
 
+#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+#define TIRAMISU_HOST_IS_UWP 1
+#ifndef TIRAMISU_MESA_UWP_WGL_READY
+#define TIRAMISU_MESA_UWP_WGL_READY 0
+#endif
+#else
+#define TIRAMISU_HOST_IS_UWP 0
+#ifndef TIRAMISU_MESA_UWP_WGL_READY
+#define TIRAMISU_MESA_UWP_WGL_READY 1
+#endif
+#endif
+
 namespace mesa_rt {
-
-#if defined(_WIN32)
-
-// GUID for D3D12ExperimentalShaderModels (76f5573e-f13a-40f5-b297-81ce9e18933f)
-// — enables unsigned DXIL shaders on Xbox/Windows Developer Mode.
-static constexpr GUID k_d3d12_exp_shader_models = {
-    0x76f5573eu, 0xf13au, 0x40f5u,
-    {0xb2u, 0x97u, 0x81u, 0xceu, 0x9eu, 0x18u, 0x93u, 0x3fu}};
 
 template <typename Fn>
 inline Fn load_proc(HMODULE mod, const char* name) {
-  FARPROC fp = ::GetProcAddress(mod, name);
-  return reinterpret_cast<Fn>(reinterpret_cast<void*>(fp));
+  if (!mod || !name) return nullptr;
+  void* raw = reinterpret_cast<void*>(GetProcAddress(mod, name));
+  Fn out = nullptr;
+  memcpy(&out, &raw, sizeof(out));
+  return out;
 }
 
-inline HMODULE load_packaged_dll(const wchar_t* name) {
-#if defined(WINAPI_FAMILY) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
-  return ::LoadPackagedLibrary(name, 0);
+inline HMODULE load_packaged_or_local(const wchar_t* name) {
+#if TIRAMISU_HOST_IS_UWP
+  return LoadPackagedLibrary(name, 0);
 #else
-  return ::LoadLibraryW(name);
+  return LoadLibraryW(name);
 #endif
 }
 
-struct mesa_host_state {
-  IDXGISwapChain1* host_swap = nullptr;
-  ID3D12Device* host_d3d12 = nullptr;
-  uint32_t width = 0;
-  uint32_t height = 0;
+// Mesa UWP bridge ABI (exported by libgallium_wgl.dll and vulkan_dzn.dll).
+using pfn_tiramisu_mesa_set_external_d3d12 = void (*)(void*, void*, void*);
+using pfn_tiramisu_mesa_budget_charge = int (*)(uint32_t, uint64_t);
+using pfn_tiramisu_mesa_budget_discharge = void (*)(uint32_t, uint64_t);
+using pfn_tiramisu_mesa_set_budget_callbacks =
+    void (*)(pfn_tiramisu_mesa_budget_charge, pfn_tiramisu_mesa_budget_discharge);
 
-  HMODULE gl_mod = nullptr;
-  HMODULE vk_mod = nullptr;
-  HMODULE dxil_mod = nullptr;
+inline bool bind_uwp_bridge(HMODULE mod, ID3D12Device* dev,
+                            ID3D12CommandQueue* queue,
+                            IDXGISwapChain1* swapchain,
+                            bool require_exports) {
+  if (!mod) return false;
+  auto set_ext = load_proc<pfn_tiramisu_mesa_set_external_d3d12>(
+      mod, "tiramisu_mesa_set_external_d3d12");
+  auto set_bgt = load_proc<pfn_tiramisu_mesa_set_budget_callbacks>(
+      mod, "tiramisu_mesa_set_budget_callbacks");
+  if (require_exports && (!set_ext || !set_bgt)) {
+    return false;
+  }
+  if (set_ext) set_ext(dev, queue, swapchain);
+  if (set_bgt) {
+    set_bgt(&trt_mesa_budget_charge_gpu, &trt_mesa_budget_discharge_gpu);
+  }
+  return true;
+}
+
+struct host_state {
+  HMODULE gl_dll = nullptr;
+  HMODULE gl_wgl_dll = nullptr;
+  HMODULE vk_dll = nullptr;
+  IDXGISwapChain1* swap = nullptr;
+  ID3D12Device* dev12 = nullptr;
+  u32 width = 0;
+  u32 height = 0;
   int dxil_sign_mode = TRT_DXIL_SIGN_NONE;
 
-  using pfn_wglCreateContext = void* (__stdcall*)(void*);
-  using pfn_wglCreateContextAttribsARB = void* (__stdcall*)(void*, void*, const int*);
-  using pfn_wglDeleteContext = int (__stdcall*)(void*);
-  using pfn_wglMakeCurrent = int (__stdcall*)(void*, void*);
-  using pfn_wglSwapBuffers = int (__stdcall*)(void*);
-  using pfn_wglGetProcAddress = void* (__stdcall*)(const char*);
-  using pfn_vkGetInstanceProcAddr = void* (__stdcall*)(void*, const char*);
-  using pfn_vkGetDeviceProcAddr = void* (__stdcall*)(void*, const char*);
+  void* (WINAPI* wgl_create_context)(HDC) = nullptr;
+  void* (WINAPI* wgl_create_context_attribs)(HDC, HGLRC, const int*) = nullptr;
+  BOOL (WINAPI* wgl_delete_context)(HGLRC) = nullptr;
+  BOOL (WINAPI* wgl_make_current)(HDC, HGLRC) = nullptr;
+  BOOL (WINAPI* wgl_swap_buffers)(HDC) = nullptr;
+  PROC (WINAPI* wgl_get_proc_address)(LPCSTR) = nullptr;
 
-  pfn_wglCreateContext wgl_create = nullptr;
-  pfn_wglCreateContextAttribsARB wgl_create_attribs = nullptr;
-  pfn_wglDeleteContext wgl_delete = nullptr;
-  pfn_wglMakeCurrent wgl_make_current = nullptr;
-  pfn_wglSwapBuffers wgl_swap = nullptr;
-  pfn_wglGetProcAddress wgl_gpa = nullptr;
-
-  pfn_vkGetInstanceProcAddr vk_gipa = nullptr;
-  pfn_vkGetDeviceProcAddr vk_gdpa = nullptr;
+  void* (WINAPI* vk_get_instance_proc_addr)(void*, const char*) = nullptr;
+  void* (WINAPI* vk_get_device_proc_addr)(void*, const char*) = nullptr;
 };
 
-inline mesa_host_state g_mesa{};
-
-// ---- GLOn12 ICD thunks -----------------------------------------------------
-inline void* gl_create_ctx(void* hdc, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  return (st && st->wgl_create) ? st->wgl_create(hdc) : nullptr;
-}
-inline void* gl_create_ctx_attribs(void* hdc, void* share, const int* attrs, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (!st) return nullptr;
-  if (st->wgl_create_attribs) return st->wgl_create_attribs(hdc, share, attrs);
-  return st->wgl_create ? st->wgl_create(hdc) : nullptr;
-}
-inline int gl_delete_ctx(void* hglrc, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  return (st && st->wgl_delete) ? st->wgl_delete(hglrc) : 0;
-}
-inline int gl_make_current(void* hdc, void* hglrc, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  return (st && st->wgl_make_current) ? st->wgl_make_current(hdc, hglrc) : 0;
-}
-inline int gl_swap_buffers(void* hdc, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (!st) return 0;
-  if (st->wgl_swap) return st->wgl_swap(hdc);
-  // Fallback: present host DXGI swapchain directly if ICD swapped offscreen.
-  if (st->host_swap) {
-    return SUCCEEDED(st->host_swap->Present(1, 0)) ? 1 : 0;
-  }
-  return 0;
-}
-inline void* gl_get_proc_address(const char* name, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  return (st && st->wgl_gpa) ? st->wgl_gpa(name) : nullptr;
-}
-inline void gl_resize(u32 w, u32 h, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (st) { st->width = w; st->height = h; }
+inline host_state& state() {
+  static host_state s;
+  return s;
 }
 
-// ---- Dozen (dzn) Vulkan ICD thunks -----------------------------------------
-inline void* vk_gipa(void* inst, const char* name, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  return (st && st->vk_gipa) ? st->vk_gipa(inst, name) : nullptr;
-}
-inline void* vk_gdpa(void* dev, const char* name, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (!st) return nullptr;
-  if (st->vk_gdpa) return st->vk_gdpa(dev, name);
-  return st->vk_gipa ? st->vk_gipa(nullptr, name) : nullptr;
-}
-inline u32 vk_present(u64 /*swapchain_id*/, u32 /*image_index*/, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (st && st->host_swap) {
-    return SUCCEEDED(st->host_swap->Present(1, 0)) ? 1u : 0u;
-  }
-  return 0u;
-}
-inline void vk_resize(u32 w, u32 h, void* user) {
-  auto* st = static_cast<mesa_host_state*>(user);
-  if (st) { st->width = w; st->height = h; }
-}
-
-inline int probe_dxil_signing() {
-  // 1) Agility SDK >= 1.615-retail BYPASS_HASH (set when packaged with D3D12Core.dll >= 1.615).
+// Probe available DXIL signing mode on the current Windows/UWP host.
+inline int probe_dxil_sign_mode(ID3D12Device* dev) {
   int has_agility_1615 = 0;
-#ifdef TIRAMISU_D3D12_AGILITY_VERSION
-  if (TIRAMISU_D3D12_AGILITY_VERSION >= 615) has_agility_1615 = 1;
-#endif
-  // 2) Xbox/Windows Dev Mode: D3D12EnableExperimentalFeatures(D3D12ExperimentalShaderModels).
-  const HRESULT exp_hr = ::D3D12EnableExperimentalFeatures(
-      1, &k_d3d12_exp_shader_models, nullptr, nullptr);
-  const int exp_ok = SUCCEEDED(exp_hr) ? 1 : 0;
-  // 3) Optional user/package-supplied dxil.dll (not vendored in Tiramisu).
-  if (!g_mesa.dxil_mod) g_mesa.dxil_mod = load_packaged_dll(L"dxil.dll");
-  const int has_dxil_dll = g_mesa.dxil_mod ? 1 : 0;
-  return trt_mesa_select_dxil_sign_mode(has_agility_1615, exp_ok, has_dxil_dll);
+  if (HMODULE core = load_packaged_or_local(L"D3D12Core.dll")) {
+    has_agility_1615 = 1;
+    FreeLibrary(core);
+  }
+  int experimental_ok = 0;
+  if (!has_agility_1615 && dev) {
+    static const GUID kExpShaderModels = {
+        0x76f5573e, 0xf13a, 0x40f5,
+        {0xb2, 0x97, 0x81, 0xce, 0x9e, 0x18, 0x93, 0x3f}};
+    if (SUCCEEDED(D3D12EnableExperimentalFeatures(1, &kExpShaderModels,
+                                                  nullptr, nullptr))) {
+      experimental_ok = 1;
+    }
+  }
+  int has_dxil_dll = 0;
+  if (!has_agility_1615 && !experimental_ok) {
+    if (HMODULE dxil = load_packaged_or_local(L"dxil.dll")) {
+      has_dxil_dll = 1;
+      FreeLibrary(dxil);
+    }
+  }
+  return trt_mesa_select_dxil_sign_mode(has_agility_1615, experimental_ok,
+                                        has_dxil_dll);
 }
 
-inline void configure_mesa_env() {
-  // Pin Gallium to d3d12 and direct Mesa's on-disk shader cache into
-  // Tiramisu's <LocalState>\cache\shaders\mesa directory.
-  ::SetEnvironmentVariableA("GALLIUM_DRIVER", "d3d12");
-  char cache_dir[512];
-  if (trt_mesa_shader_cache_dir(cache_dir, sizeof(cache_dir)) > 0) {
-    ::SetEnvironmentVariableA("MESA_SHADER_CACHE_DIR", cache_dir);
-    ::SetEnvironmentVariableA("MESA_SHADER_CACHE_DISABLE", "false");
+inline void* gl_create_ctx_cb(void* hdc, void*) {
+  auto& s = state();
+  return s.wgl_create_context ? s.wgl_create_context(reinterpret_cast<HDC>(hdc))
+                              : nullptr;
+}
+inline void* gl_create_ctx_attribs_cb(void* hdc, void* share,
+                                      const int* attribs, void*) {
+  auto& s = state();
+  if (s.wgl_create_context_attribs) {
+    return s.wgl_create_context_attribs(reinterpret_cast<HDC>(hdc),
+                                        reinterpret_cast<HGLRC>(share), attribs);
   }
+  return gl_create_ctx_cb(hdc, nullptr);
+}
+inline int gl_delete_ctx_cb(void* ctx, void*) {
+  auto& s = state();
+  return (s.wgl_delete_context &&
+          s.wgl_delete_context(reinterpret_cast<HGLRC>(ctx)))
+             ? 1
+             : 0;
+}
+inline int gl_make_current_cb(void* hdc, void* ctx, void*) {
+  auto& s = state();
+  return (s.wgl_make_current &&
+          s.wgl_make_current(reinterpret_cast<HDC>(hdc),
+                             reinterpret_cast<HGLRC>(ctx)))
+             ? 1
+             : 0;
+}
+inline int gl_swap_buffers_cb(void* hdc, void*) {
+  auto& s = state();
+  return (s.wgl_swap_buffers &&
+          s.wgl_swap_buffers(reinterpret_cast<HDC>(hdc)))
+             ? 1
+             : 0;
+}
+inline void* gl_get_proc_cb(const char* name, void*) {
+  auto& s = state();
+  if (!name || !name[0]) return nullptr;
+  if (s.wgl_get_proc_address) {
+    if (void* p = reinterpret_cast<void*>(s.wgl_get_proc_address(name))) {
+      return p;
+    }
+  }
+  if (s.gl_dll) {
+    return reinterpret_cast<void*>(GetProcAddress(s.gl_dll, name));
+  }
+  return nullptr;
+}
+inline void* gl_get_export_cb(const char* name, void*) {
+  auto& s = state();
+  if (!name || !name[0] || !s.gl_dll) return nullptr;
+  return reinterpret_cast<void*>(GetProcAddress(s.gl_dll, name));
+}
+inline void gl_resize_cb(u32 w, u32 h, void*) {
+  auto& s = state();
+  s.width = w;
+  s.height = h;
+}
+
+inline void* vk_gipa_cb(void* inst, const char* name, void*) {
+  auto& s = state();
+  return (s.vk_get_instance_proc_addr && name)
+             ? s.vk_get_instance_proc_addr(inst, name)
+             : nullptr;
+}
+inline void* vk_gdpa_cb(void* dev, const char* name, void*) {
+  auto& s = state();
+  return (s.vk_get_device_proc_addr && name)
+             ? s.vk_get_device_proc_addr(dev, name)
+             : nullptr;
+}
+inline void vk_resize_cb(u32 w, u32 h, void*) {
+  auto& s = state();
+  s.width = w;
+  s.height = h;
 }
 
 inline void shutdown() {
+  auto& s = state();
   trt_mesa_register_gl_icd(nullptr);
   trt_mesa_register_vk_icd(nullptr);
-  if (g_mesa.gl_mod) { ::FreeLibrary(g_mesa.gl_mod); g_mesa.gl_mod = nullptr; }
-  if (g_mesa.vk_mod) { ::FreeLibrary(g_mesa.vk_mod); g_mesa.vk_mod = nullptr; }
-  if (g_mesa.dxil_mod) { ::FreeLibrary(g_mesa.dxil_mod); g_mesa.dxil_mod = nullptr; }
-  g_mesa = {};
+  if (s.gl_dll) {
+    FreeLibrary(s.gl_dll);
+    s.gl_dll = nullptr;
+  }
+  if (s.gl_wgl_dll) {
+    FreeLibrary(s.gl_wgl_dll);
+    s.gl_wgl_dll = nullptr;
+  }
+  if (s.vk_dll) {
+    FreeLibrary(s.vk_dll);
+    s.vk_dll = nullptr;
+  }
+  s.swap = nullptr;
+  s.dev12 = nullptr;
+  s.dxil_sign_mode = TRT_DXIL_SIGN_NONE;
 }
 
-inline void bind(IDXGISwapChain1* swap, ID3D12Device* d3d12_dev,
-                 uint32_t width, uint32_t height) {
-  const int gl_mode = trt_mesa_gl_requested_mode();
-  const int vk_mode = trt_mesa_vk_requested_mode();
-  if (gl_mode == TRT_GFX_BACKEND_D3D11 && vk_mode == TRT_GFX_BACKEND_D3D11) {
-    return;  // default D3D11 path: zero overhead, no DLL loads
+inline void bind(IDXGISwapChain1* swap, ID3D12Device* dev12, u32 w, u32 h) {
+  auto& s = state();
+  s.swap = swap;
+  s.dev12 = dev12;
+  s.width = w;
+  s.height = h;
+
+  const int gl_req = trt_mesa_gl_requested_mode();
+  const int vk_req = trt_mesa_vk_requested_mode();
+  if (gl_req == TRT_GFX_BACKEND_D3D11 && vk_req == TRT_GFX_BACKEND_D3D11) {
+    return;
   }
 
-  g_mesa.host_swap = swap;
-  g_mesa.host_d3d12 = d3d12_dev;
-  g_mesa.width = width;
-  g_mesa.height = height;
-  configure_mesa_env();
-  g_mesa.dxil_sign_mode = probe_dxil_signing();
+  s.dxil_sign_mode = probe_dxil_sign_mode(dev12);
+  if (s.dxil_sign_mode == TRT_DXIL_SIGN_NONE) {
+    return;
+  }
 
-  if (gl_mode != TRT_GFX_BACKEND_D3D11) {
-    g_mesa.gl_mod = load_packaged_dll(L"mesa_opengl32.dll");
-    if (!g_mesa.gl_mod) g_mesa.gl_mod = load_packaged_dll(L"libgallium_wgl.dll");
-    if (g_mesa.gl_mod) {
-      g_mesa.wgl_create = load_proc<mesa_host_state::pfn_wglCreateContext>(g_mesa.gl_mod, "wglCreateContext");
-      g_mesa.wgl_create_attribs = load_proc<mesa_host_state::pfn_wglCreateContextAttribsARB>(g_mesa.gl_mod, "wglCreateContextAttribsARB");
-      g_mesa.wgl_delete = load_proc<mesa_host_state::pfn_wglDeleteContext>(g_mesa.gl_mod, "wglDeleteContext");
-      g_mesa.wgl_make_current = load_proc<mesa_host_state::pfn_wglMakeCurrent>(g_mesa.gl_mod, "wglMakeCurrent");
-      g_mesa.wgl_swap = load_proc<mesa_host_state::pfn_wglSwapBuffers>(g_mesa.gl_mod, "wglSwapBuffers");
-      g_mesa.wgl_gpa = load_proc<mesa_host_state::pfn_wglGetProcAddress>(g_mesa.gl_mod, "wglGetProcAddress");
-      if (g_mesa.wgl_create && g_mesa.wgl_swap) {
+  // ---- OpenGL via Mesa GLOn12 (mesa_opengl32.dll + libgallium_wgl.dll) ----
+  // Gated on UWP by TIRAMISU_MESA_UWP_WGL_READY + runtime bridge export check.
+  if (gl_req != TRT_GFX_BACKEND_D3D11 && !s.gl_dll) {
+#if TIRAMISU_MESA_UWP_WGL_READY
+    s.gl_wgl_dll = load_packaged_or_local(L"libgallium_wgl.dll");
+    const bool wgl_bridge_ok =
+        bind_uwp_bridge(s.gl_wgl_dll, dev12, nullptr, swap,
+                        TIRAMISU_HOST_IS_UWP != 0);
+    if (wgl_bridge_ok) {
+      s.gl_dll = load_packaged_or_local(L"mesa_opengl32.dll");
+      if (!s.gl_dll) s.gl_dll = load_packaged_or_local(L"opengl32.dll");
+    }
+    if (s.gl_dll && wgl_bridge_ok) {
+      s.wgl_create_context =
+          load_proc<void* (WINAPI*)(HDC)>(s.gl_dll, "wglCreateContext");
+      s.wgl_create_context_attribs =
+          load_proc<void* (WINAPI*)(HDC, HGLRC, const int*)>(
+              s.gl_dll, "wglCreateContextAttribsARB");
+      s.wgl_delete_context =
+          load_proc<BOOL (WINAPI*)(HGLRC)>(s.gl_dll, "wglDeleteContext");
+      s.wgl_make_current =
+          load_proc<BOOL (WINAPI*)(HDC, HGLRC)>(s.gl_dll, "wglMakeCurrent");
+      s.wgl_swap_buffers =
+          load_proc<BOOL (WINAPI*)(HDC)>(s.gl_dll, "wglSwapBuffers");
+      s.wgl_get_proc_address =
+          load_proc<PROC (WINAPI*)(LPCSTR)>(s.gl_dll, "wglGetProcAddress");
+      if (s.wgl_create_context && s.wgl_make_current &&
+          s.wgl_swap_buffers && s.wgl_get_proc_address) {
         trt_mesa_gl_icd icd{};
-        icd.user = &g_mesa;
-        icd.dxil_sign_mode = g_mesa.dxil_sign_mode;
-        icd.create_context = &gl_create_ctx;
-        icd.create_context_attribs = &gl_create_ctx_attribs;
-        icd.delete_context = &gl_delete_ctx;
-        icd.make_current = &gl_make_current;
-        icd.swap_buffers = &gl_swap_buffers;
-        icd.get_proc_address = &gl_get_proc_address;
-        icd.resize = &gl_resize;
+        icd.dxil_sign_mode = s.dxil_sign_mode;
+        icd.create_context = &gl_create_ctx_cb;
+        icd.create_context_attribs = &gl_create_ctx_attribs_cb;
+        icd.delete_context = &gl_delete_ctx_cb;
+        icd.make_current = &gl_make_current_cb;
+        icd.swap_buffers = &gl_swap_buffers_cb;
+        icd.get_proc_address = &gl_get_proc_cb;
+        icd.get_export = &gl_get_export_cb;
+        icd.resize = &gl_resize_cb;
         trt_mesa_register_gl_icd(&icd);
+      } else {
+        FreeLibrary(s.gl_dll);
+        s.gl_dll = nullptr;
       }
     }
+    if (!s.gl_dll && s.gl_wgl_dll) {
+      FreeLibrary(s.gl_wgl_dll);
+      s.gl_wgl_dll = nullptr;
+    }
+#endif
   }
 
-  if (vk_mode != TRT_GFX_BACKEND_D3D11) {
-    g_mesa.vk_mod = load_packaged_dll(L"vulkan_dzn.dll");
-    if (g_mesa.vk_mod) {
-      g_mesa.vk_gipa = load_proc<mesa_host_state::pfn_vkGetInstanceProcAddr>(g_mesa.vk_mod, "vk_icdGetInstanceProcAddr");
-      if (!g_mesa.vk_gipa) {
-        g_mesa.vk_gipa = load_proc<mesa_host_state::pfn_vkGetInstanceProcAddr>(g_mesa.vk_mod, "vkGetInstanceProcAddr");
+  // ---- Vulkan via Mesa Dozen (vulkan_dzn.dll) ----
+  if (vk_req != TRT_GFX_BACKEND_D3D11 && !s.vk_dll) {
+    s.vk_dll = load_packaged_or_local(L"vulkan_dzn.dll");
+    const bool vk_bridge_ok =
+        bind_uwp_bridge(s.vk_dll, dev12, nullptr, swap,
+                        TIRAMISU_HOST_IS_UWP != 0);
+    if (s.vk_dll && vk_bridge_ok) {
+      s.vk_get_instance_proc_addr =
+          load_proc<void* (WINAPI*)(void*, const char*)>(
+              s.vk_dll, "vk_icdGetInstanceProcAddr");
+      if (!s.vk_get_instance_proc_addr) {
+        s.vk_get_instance_proc_addr =
+            load_proc<void* (WINAPI*)(void*, const char*)>(
+                s.vk_dll, "vkGetInstanceProcAddr");
       }
-      g_mesa.vk_gdpa = load_proc<mesa_host_state::pfn_vkGetDeviceProcAddr>(g_mesa.vk_mod, "vkGetDeviceProcAddr");
-      if (g_mesa.vk_gipa) {
+      s.vk_get_device_proc_addr =
+          load_proc<void* (WINAPI*)(void*, const char*)>(
+              s.vk_dll, "vkGetDeviceProcAddr");
+      if (s.vk_get_instance_proc_addr) {
         trt_mesa_vk_icd icd{};
-        icd.user = &g_mesa;
-        icd.dxil_sign_mode = g_mesa.dxil_sign_mode;
-        icd.get_instance_proc_addr = &vk_gipa;
-        icd.get_device_proc_addr = &vk_gdpa;
-        icd.present = &vk_present;
-        icd.resize = &vk_resize;
+        icd.dxil_sign_mode = s.dxil_sign_mode;
+        icd.get_instance_proc_addr = &vk_gipa_cb;
+        icd.get_device_proc_addr = &vk_gdpa_cb;
+        icd.resize = &vk_resize_cb;
         trt_mesa_register_vk_icd(&icd);
+      } else {
+        FreeLibrary(s.vk_dll);
+        s.vk_dll = nullptr;
       }
+    } else if (s.vk_dll) {
+      FreeLibrary(s.vk_dll);
+      s.vk_dll = nullptr;
     }
   }
 }
-
-#else  // !_WIN32 (Linux offline harness)
-
-inline void bind(void*, void*, uint32_t, uint32_t) {}
-inline void shutdown() {
-  trt_mesa_register_gl_icd(nullptr);
-  trt_mesa_register_vk_icd(nullptr);
-}
-
-#endif  // _WIN32
 
 }  // namespace mesa_rt
-
-#endif  // TIRAMISU_HOST_MESA_BACKEND_HPP

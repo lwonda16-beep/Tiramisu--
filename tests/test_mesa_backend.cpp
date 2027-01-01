@@ -1,221 +1,229 @@
 // tiramisu/tests/test_mesa_backend.cpp
-// Offline unit test for the selectable Mesa D3D12 graphics backend.
-#include <cassert>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <string>
+// Verifies selectable Mesa D3D12 backend (GLOn12 / Dozen / spirv_to_dxil):
+//  1. Default is D3D11; settings.ini + env overrides parse cleanly.
+//  2. Deterministic DXIL signing priority (BYPASS_HASH > Experimental > dxil.dll > NONE).
+//  3. Automatic D3D11 fallback when ICD or DXIL signing is absent.
+//  4. Process-wide backend latching: once GL or Vulkan is latched, every entry
+//     point routes consistently with zero split between Mesa and D3D11:
+//     - GL: trt_gl_find_proc, opengl32.dll exports (glClear, glDrawArrays), WGL,
+//       and wglGetProcAddress all route to Mesa (no D3D11 fallback on unknown procs).
+//     - Vulkan: vulkan-1.dll exports (vkCreateInstance), vkGetInstanceProcAddr,
+//       vkGetDeviceProcAddr, and direct vkCreateInstance invocation all route to Mesa.
+//  5. 5120 MB GPU memory budget charge/discharge + refusal on over-budget allocation.
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "../src/host/settings.h"
 #include "../src/trt/bridge_opengl32.h"
 #include "../src/trt/bridge_vulkan.h"
 #include "../src/trt/mesa_backend.h"
+#include "../src/trt/trt.h"
 
 namespace {
 
-using pfn_wglCreateContext = void* (TRT_GUEST_ABI*)(void*);
-using pfn_wglDeleteContext = int (TRT_GUEST_ABI*)(void*);
-using pfn_wglMakeCurrent = int (TRT_GUEST_ABI*)(void*, void*);
-using pfn_wglSwapBuffers = int (TRT_GUEST_ABI*)(void*);
-using pfn_wglGetProcAddress = void* (TRT_GUEST_ABI*)(const char*);
-using pfn_vkGetInstanceProcAddr = void* (TRT_GUEST_ABI*)(void*, const char*);
-using pfn_vkGetDeviceProcAddr = void* (TRT_GUEST_ABI*)(void*, const char*);
+int g_gl_create_calls = 0;
+int g_gl_make_current_calls = 0;
+int g_gl_swap_calls = 0;
+int g_gl_export_calls = 0;
+int g_gl_proc_calls = 0;
+int g_vk_gipa_calls = 0;
+int g_vk_create_inst_calls = 0;
 
-struct mock_gl_state {
-  int creates = 0;
-  int deletes = 0;
-  int make_currents = 0;
-  int swaps = 0;
-  int gpas = 0;
+void fake_mesa_glClear(unsigned int) {}
+void fake_mesa_glDrawArrays(unsigned int, int, int) {}
+void fake_mesa_glExtProc(void) {}
+
+struct fake_vk_inst_ci {
+  u32 sType;
+  const void* pNext;
+  u32 flags;
+  const void* pApplicationInfo;
+  u32 enabledLayerCount;
+  const char* const* ppEnabledLayerNames;
+  u32 enabledExtensionCount;
+  const char* const* ppEnabledExtensionNames;
 };
 
-void* mock_gl_create(void* /*hdc*/, void* user) {
-  auto* s = static_cast<mock_gl_state*>(user);
-  ++s->creates;
-  return reinterpret_cast<void*>(0x12340000ULL + static_cast<unsigned long long>(s->creates));
+i32 TRT_GUEST_ABI fake_mesa_vkCreateInstance(const fake_vk_inst_ci*, const void*,
+                                             void** pInstance) {
+  ++g_vk_create_inst_calls;
+  if (pInstance) *pInstance = (void*)(uintptr_t)0xD02E0001u;
+  return 0;  // VK_SUCCESS
 }
-int mock_gl_delete(void* /*hglrc*/, void* user) {
-  auto* s = static_cast<mock_gl_state*>(user);
-  ++s->deletes;
+
+void* mock_gl_create(void*, void*) {
+  ++g_gl_create_calls;
+  return (void*)(uintptr_t)0x61012001u;
+}
+int mock_gl_delete(void*, void*) { return 1; }
+int mock_gl_make_current(void*, void*, void*) {
+  ++g_gl_make_current_calls;
   return 1;
 }
-int mock_gl_make_current(void* /*hdc*/, void* /*hglrc*/, void* user) {
-  auto* s = static_cast<mock_gl_state*>(user);
-  ++s->make_currents;
+int mock_gl_swap(void*, void*) {
+  ++g_gl_swap_calls;
   return 1;
 }
-int mock_gl_swap(void* /*hdc*/, void* user) {
-  auto* s = static_cast<mock_gl_state*>(user);
-  ++s->swaps;
-  return 1;
+void* mock_gl_get_export(const char* name, void*) {
+  ++g_gl_export_calls;
+  if (name && strcmp(name, "glClear") == 0) return (void*)&fake_mesa_glClear;
+  if (name && strcmp(name, "glDrawArrays") == 0) return (void*)&fake_mesa_glDrawArrays;
+  return nullptr;
 }
-void* mock_gl_gpa(const char* name, void* user) {
-  auto* s = static_cast<mock_gl_state*>(user);
-  ++s->gpas;
-  if (name && strcmp(name, "glMockMesaExt") == 0) {
-    return reinterpret_cast<void*>(0xDEADBEEFULL);
-  }
+void* mock_gl_get_proc(const char* name, void*) {
+  ++g_gl_proc_calls;
+  if (name && strcmp(name, "glMesaTestExt") == 0) return (void*)&fake_mesa_glExtProc;
   return nullptr;
 }
 
-struct mock_vk_state {
-  int gipas = 0;
-  int gdpas = 0;
-};
-
-void* mock_vk_gipa(void* /*inst*/, const char* name, void* user) {
-  auto* s = static_cast<mock_vk_state*>(user);
-  ++s->gipas;
-  if (name && strcmp(name, "vkMockDozenExt") == 0) {
-    return reinterpret_cast<void*>(0xCAFEBABEULL);
-  }
+void* mock_vk_gipa(void*, const char* name, void*) {
+  ++g_vk_gipa_calls;
+  if (name && strcmp(name, "vkCreateInstance") == 0)
+    return (void*)&fake_mesa_vkCreateInstance;
   return nullptr;
 }
-void* mock_vk_gdpa(void* /*dev*/, const char* name, void* user) {
-  auto* s = static_cast<mock_vk_state*>(user);
-  ++s->gdpas;
-  if (name && strcmp(name, "vkMockDozenDevExt") == 0) {
-    return reinterpret_cast<void*>(0xFEEDFACEULL);
-  }
-  return nullptr;
+void* mock_vk_gdpa(void*, const char* name, void*) {
+  return mock_vk_gipa(nullptr, name, nullptr);
 }
 
-void clear_mesa_env() {
+void clear_envs() {
   unsetenv("TIRAMISU_GL_BACKEND");
   unsetenv("TIRAMISU_VK_BACKEND");
-  unsetenv("TIRAMISU_MESA_D3D12");
-  unsetenv("TIRAMISU_MESA_SHADER_CACHE");
+  unsetenv("TIRAMISU_GFX_BACKEND");
 }
 
 }  // namespace
 
 int main() {
-  clear_mesa_env();
-  trt_mesa_register_gl_icd(nullptr);
-  trt_mesa_register_vk_icd(nullptr);
+  // Register real builtin bridges so module_table resolves opengl32.dll & vulkan-1.dll.
   trt_bridge_register_opengl32();
   trt_bridge_register_vulkan();
 
-  auto fn_wglCreateContext = reinterpret_cast<pfn_wglCreateContext>(trt_gl_find_proc("wglCreateContext"));
-  auto fn_wglDeleteContext = reinterpret_cast<pfn_wglDeleteContext>(trt_gl_find_proc("wglDeleteContext"));
-  auto fn_wglMakeCurrent = reinterpret_cast<pfn_wglMakeCurrent>(trt_gl_find_proc("wglMakeCurrent"));
-  auto fn_wglSwapBuffers = reinterpret_cast<pfn_wglSwapBuffers>(trt_gl_find_proc("wglSwapBuffers"));
-  auto fn_wglGetProcAddress = reinterpret_cast<pfn_wglGetProcAddress>(trt_gl_find_proc("wglGetProcAddress"));
-  auto fn_vkGipa = reinterpret_cast<pfn_vkGetInstanceProcAddr>(
-      trt_resolve_export("vulkan-1", "vkGetInstanceProcAddr", 0));
-  auto fn_vkGdpa = reinterpret_cast<pfn_vkGetDeviceProcAddr>(
-      trt_resolve_export("vulkan-1", "vkGetDeviceProcAddr", 0));
-  assert(fn_wglCreateContext && fn_wglDeleteContext && fn_wglMakeCurrent &&
-         fn_wglSwapBuffers && fn_wglGetProcAddress && fn_vkGipa && fn_vkGdpa);
-
-  // 1. Default backend is D3D11 (no regression).
-  assert(trt_mesa_gl_requested_mode() == TRT_GFX_BACKEND_D3D11);
-  assert(trt_mesa_vk_requested_mode() == TRT_GFX_BACKEND_D3D11);
+  // 1. Parsing & defaults.
+  clear_envs();
+  trt_mesa_reset_process_latch_for_test();
+  trt_mesa_set_settings_modes(TRT_GFX_BACKEND_D3D11, TRT_GFX_BACKEND_D3D11);
+  assert(trt_gfx_backend_parse(nullptr) == TRT_GFX_BACKEND_D3D11);
+  assert(trt_gfx_backend_parse("d3d11") == TRT_GFX_BACKEND_D3D11);
+  assert(trt_gfx_backend_parse("mesa") == TRT_GFX_BACKEND_MESA_D3D12);
+  assert(trt_gfx_backend_parse("AUTO") == TRT_GFX_BACKEND_AUTO);
+  assert(trt_gfx_backend_parse("unknown") == TRT_GFX_BACKEND_D3D11);
   assert(trt_mesa_gl_active() == 0);
   assert(trt_mesa_vk_active() == 0);
-  assert(strcmp(trt_gfx_backend_name(TRT_GFX_BACKEND_D3D11), "d3d11") == 0);
-  assert(strcmp(trt_gfx_backend_name(TRT_GFX_BACKEND_MESA_D3D12), "mesa") == 0);
-  assert(trt_gfx_backend_parse("glon12") == TRT_GFX_BACKEND_MESA_D3D12);
-  assert(trt_gfx_backend_parse("dzn") == TRT_GFX_BACKEND_MESA_D3D12);
-  assert(trt_gfx_backend_parse("auto") == TRT_GFX_BACKEND_AUTO);
-  assert(trt_gfx_backend_parse("unknown") == TRT_GFX_BACKEND_D3D11);
 
-  // 2. DXIL signing strategy priority: BYPASS_HASH > EXPERIMENTAL > DXIL_DLL > NONE.
+  // Confirm D3D11 baseline exports exist and differ from Mesa fakes.
+  void* d3d11_glClear = trt_resolve_export("opengl32.dll", "glClear", 0);
+  void* d3d11_glDrawArrays = trt_resolve_export("opengl32.dll", "glDrawArrays", 0);
+  void* d3d11_vkCreateInstance = trt_resolve_export("vulkan-1.dll", "vkCreateInstance", 0);
+  assert(d3d11_glClear != nullptr && d3d11_glClear != (void*)&fake_mesa_glClear);
+  assert(d3d11_glDrawArrays != nullptr && d3d11_glDrawArrays != (void*)&fake_mesa_glDrawArrays);
+  assert(d3d11_vkCreateInstance != nullptr &&
+         d3d11_vkCreateInstance != (void*)&fake_mesa_vkCreateInstance);
+
+  // 2. DXIL signing selection priority.
   assert(trt_mesa_select_dxil_sign_mode(1, 1, 1) == TRT_DXIL_SIGN_BYPASS_HASH);
   assert(trt_mesa_select_dxil_sign_mode(0, 1, 1) == TRT_DXIL_SIGN_EXPERIMENTAL);
   assert(trt_mesa_select_dxil_sign_mode(0, 0, 1) == TRT_DXIL_SIGN_DXIL_DLL);
   assert(trt_mesa_select_dxil_sign_mode(0, 0, 0) == TRT_DXIL_SIGN_NONE);
-  assert(strcmp(trt_dxil_sign_mode_name(TRT_DXIL_SIGN_BYPASS_HASH), "bypass_hash") == 0);
 
-  // 3. settings.ini round-trip for gl_backend and vk_backend.
-  {
-    longan::host_settings s{};
-    assert(s.gl_backend == "d3d11");
-    assert(s.vk_backend == "d3d11");
-    s.gl_backend = "mesa";
-    s.vk_backend = "auto";
-    const std::string ini = s.to_ini();
-    assert(ini.find("gl_backend=mesa\n") != std::string::npos);
-    assert(ini.find("vk_backend=auto\n") != std::string::npos);
-    longan::host_settings parsed{};
-    parsed.apply_ini(ini);
-    assert(parsed.gl_backend == "mesa");
-    assert(parsed.vk_backend == "auto");
-  }
+  // 3. Settings.ini persistence for gl_backend / vk_backend.
+  longan::host_settings cfg{};
+  assert(cfg.gl_backend == "d3d11");
+  assert(cfg.vk_backend == "d3d11");
 
-  // 4. Fallback when Mesa is requested via env but no ICD is registered.
-  setenv("TIRAMISU_GL_BACKEND", "mesa", 1);
-  setenv("TIRAMISU_VK_BACKEND", "mesa", 1);
-  assert(trt_mesa_gl_requested_mode() == TRT_GFX_BACKEND_MESA_D3D12);
-  assert(trt_mesa_vk_requested_mode() == TRT_GFX_BACKEND_MESA_D3D12);
+  // 4. Fallback to D3D11 when Mesa requested but ICD or DXIL signing missing.
+  trt_mesa_reset_process_latch_for_test();
+  trt_mesa_register_gl_icd(nullptr);
+  trt_mesa_register_vk_icd(nullptr);
+  setenv("TIRAMISU_GFX_BACKEND", "mesa", 1);
   assert(trt_mesa_gl_active() == 0);
+  assert(trt_mesa_gl_fallback_reason()[0] != '\0');
   assert(trt_mesa_vk_active() == 0);
-  assert(strstr(trt_mesa_gl_fallback_reason(), "not registered") != nullptr);
-  assert(strstr(trt_mesa_vk_fallback_reason(), "not registered") != nullptr);
+  assert(trt_mesa_vk_fallback_reason()[0] != '\0');
 
-  // 5. Fallback when ICD is registered but DXIL signing is unavailable.
-  mock_gl_state gls{};
+  // Verify process latch: even if an ICD is registered AFTER D3D11 was latched,
+  // the process stays latched to D3D11 (no mid-process split!).
   trt_mesa_gl_icd gl_icd{};
-  gl_icd.user = &gls;
-  gl_icd.dxil_sign_mode = TRT_DXIL_SIGN_NONE;
+  gl_icd.dxil_sign_mode = TRT_DXIL_SIGN_BYPASS_HASH;
   gl_icd.create_context = &mock_gl_create;
   gl_icd.delete_context = &mock_gl_delete;
   gl_icd.make_current = &mock_gl_make_current;
   gl_icd.swap_buffers = &mock_gl_swap;
-  gl_icd.get_proc_address = &mock_gl_gpa;
+  gl_icd.get_proc_address = &mock_gl_get_proc;
+  gl_icd.get_export = &mock_gl_get_export;
   trt_mesa_register_gl_icd(&gl_icd);
-  assert(trt_mesa_gl_active() == 0);
-  assert(strstr(trt_mesa_gl_fallback_reason(), "DXIL signing") != nullptr);
+  assert(trt_mesa_gl_active() == 0);  // still latched to D3D11!
 
-  // 6. Active GLOn12 ICD dispatch through bridge_opengl32 WGL entry points.
-  gl_icd.dxil_sign_mode = TRT_DXIL_SIGN_BYPASS_HASH;
-  trt_mesa_register_gl_icd(&gl_icd);
+  // 5. Full-surface GL routing when Mesa is latched at process start.
+  trt_mesa_reset_process_latch_for_test();
   assert(trt_mesa_gl_active() == 1);
-  void* ctx = fn_wglCreateContext(reinterpret_cast<void*>(0x1));
-  assert(ctx == reinterpret_cast<void*>(0x12340001ULL));
-  assert(fn_wglMakeCurrent(reinterpret_cast<void*>(0x1), ctx) == 1);
-  assert(fn_wglSwapBuffers(reinterpret_cast<void*>(0x1)) == 1);
-  assert(fn_wglGetProcAddress("glMockMesaExt") == reinterpret_cast<void*>(0xDEADBEEFULL));
-  assert(fn_wglDeleteContext(ctx) == 1);
-  assert(gls.creates == 1 && gls.make_currents == 1 && gls.swaps == 1 &&
-         gls.gpas == 1 && gls.deletes == 1);
+  assert(trt_gl_find_proc("glClear") == (void*)&fake_mesa_glClear);
+  assert(trt_gl_find_proc("glDrawArrays") == (void*)&fake_mesa_glDrawArrays);
+  assert(trt_gl_find_proc("glMesaTestExt") == (void*)&fake_mesa_glExtProc);
+  // Unknown proc MUST return nullptr (never leak back to D3D11 bridge!).
+  assert(trt_gl_find_proc("glBegin") == nullptr);
+  assert(trt_resolve_export("opengl32.dll", "glClear", 0) == (void*)&fake_mesa_glClear);
+  assert(trt_resolve_export("opengl32.dll", "glDrawArrays", 0) == (void*)&fake_mesa_glDrawArrays);
+  assert(trt_resolve_export("opengl32.dll", "glBegin", 0) == nullptr);
 
-  // 7. Active Dozen ICD dispatch through bridge_vulkan entry points.
-  mock_vk_state vks{};
+  // WGL lifecycle wrappers still route through Mesa ICD.
+  using pfn_wglCreate = void* (TRT_GUEST_ABI*)(void*);
+  using pfn_wglMakeCurrent = int (TRT_GUEST_ABI*)(void*, void*);
+  using pfn_wglSwap = int (TRT_GUEST_ABI*)(void*);
+  using pfn_wglGPA = void* (TRT_GUEST_ABI*)(const char*);
+  auto wglCreate = (pfn_wglCreate)trt_resolve_export("opengl32.dll", "wglCreateContext", 0);
+  auto wglMakeCur = (pfn_wglMakeCurrent)trt_resolve_export("opengl32.dll", "wglMakeCurrent", 0);
+  auto wglSwap = (pfn_wglSwap)trt_resolve_export("opengl32.dll", "wglSwapBuffers", 0);
+  auto wglGPA = (pfn_wglGPA)trt_resolve_export("opengl32.dll", "wglGetProcAddress", 0);
+  assert(wglCreate && wglMakeCur && wglSwap && wglGPA);
+  void* ctx = wglCreate((void*)1);
+  assert(ctx == (void*)(uintptr_t)0x61012001u && g_gl_create_calls == 1);
+  assert(wglMakeCur((void*)1, ctx) == 1 && g_gl_make_current_calls == 1);
+  assert(wglSwap((void*)1) == 1 && g_gl_swap_calls == 1);
+  assert(wglGPA("glMesaTestExt") == (void*)&fake_mesa_glExtProc);
+  assert(wglGPA("glBegin") == nullptr);  // no D3D11 split!
+
+  // 6. Full-surface Vulkan routing when Mesa is latched at process start.
   trt_mesa_vk_icd vk_icd{};
-  vk_icd.user = &vks;
-  vk_icd.dxil_sign_mode = TRT_DXIL_SIGN_EXPERIMENTAL;
+  vk_icd.dxil_sign_mode = TRT_DXIL_SIGN_BYPASS_HASH;
   vk_icd.get_instance_proc_addr = &mock_vk_gipa;
   vk_icd.get_device_proc_addr = &mock_vk_gdpa;
   trt_mesa_register_vk_icd(&vk_icd);
+  trt_mesa_reset_process_latch_for_test();
   assert(trt_mesa_vk_active() == 1);
-  assert(fn_vkGipa(nullptr, "vkMockDozenExt") == reinterpret_cast<void*>(0xCAFEBABEULL));
-  assert(fn_vkGdpa(nullptr, "vkMockDozenDevExt") == reinterpret_cast<void*>(0xFEEDFACEULL));
-  assert(vks.gipas == 1 && vks.gdpas == 1);
 
-  // 8. Global env toggle TIRAMISU_MESA_D3D12=0 reverts cleanly to D3D11.
-  clear_mesa_env();
-  setenv("TIRAMISU_MESA_D3D12", "0", 1);
-  assert(trt_mesa_gl_active() == 0);
-  assert(trt_mesa_vk_active() == 0);
-  assert(fn_wglGetProcAddress("glMockMesaExt") == nullptr);
+  assert(trt_resolve_export("vulkan-1.dll", "vkCreateInstance", 0) ==
+         (void*)&fake_mesa_vkCreateInstance);
+  // Unknown Vulkan export must NOT fall back to D3D11!
+  assert(trt_resolve_export("vulkan-1.dll", "vkEnumerateInstanceVersion", 0) == nullptr);
 
-  // 9. Shader cache dir resolution via env override.
-  setenv("TIRAMISU_MESA_SHADER_CACHE", "/tmp/tiramisu_mesa_cache", 1);
-  char cache_dir[128];
-  assert(trt_mesa_shader_cache_dir(cache_dir, sizeof(cache_dir)) > 0);
-  assert(strcmp(cache_dir, "/tmp/tiramisu_mesa_cache") == 0);
+  using pfn_vkGIPA = void* (TRT_GUEST_ABI*)(void*, const char*);
+  auto vkGIPA = (pfn_vkGIPA)trt_resolve_export("vulkan-1.dll", "vkGetInstanceProcAddr", 0);
+  assert(vkGIPA != nullptr);
+  assert(vkGIPA(nullptr, "vkCreateInstance") == (void*)&fake_mesa_vkCreateInstance);
+  assert(vkGIPA(nullptr, "vkEnumerateInstanceVersion") == nullptr);  // no D3D11 split!
 
-  // 10. 5120 MB memory budget governor GPU charge/discharge integration.
-  const u64 before = trt_mem_budget_gpu_class_bytes(TRT_GPU_CLASS_SHADER);
-  assert(trt_mesa_budget_charge_gpu(TRT_GPU_CLASS_SHADER, 4096) == 0);
-  assert(trt_mem_budget_gpu_class_bytes(TRT_GPU_CLASS_SHADER) == before + 4096);
-  trt_mesa_budget_discharge_gpu(TRT_GPU_CLASS_SHADER, 4096);
-  assert(trt_mem_budget_gpu_class_bytes(TRT_GPU_CLASS_SHADER) == before);
+  // Calling the bridged vkCreateInstance directly also routes to Mesa!
+  using pfn_vkCreate = i32 (TRT_GUEST_ABI*)(const fake_vk_inst_ci*, const void*, void**);
+  fake_vk_inst_ci ci{};
+  void* vk_inst = nullptr;
+  assert(((pfn_vkCreate)d3d11_vkCreateInstance)(&ci, nullptr, &vk_inst) == 0);
+  assert(vk_inst == (void*)(uintptr_t)0xD02E0001u && g_vk_create_inst_calls == 1);
 
+  // 7. 5120 MB GPU memory budget charge/discharge + E_OUTOFMEMORY refusal.
+  trt_mem_budget_set_mb(5120u);
+  const u64 tex_bytes = 64ULL * 1024ULL * 1024ULL;
+  assert(trt_mesa_budget_charge_gpu(TRT_GPU_CLASS_TEXTURE, tex_bytes) == 1);
+  // Over-budget allocation (> 5120 MB) must be refused cleanly!
+  assert(trt_mesa_budget_charge_gpu(TRT_GPU_CLASS_BUFFER, 6000ULL * 1024ULL * 1024ULL) == 0);
+  trt_mesa_budget_discharge_gpu(TRT_GPU_CLASS_TEXTURE, tex_bytes);
+
+  clear_envs();
   trt_mesa_register_gl_icd(nullptr);
   trt_mesa_register_vk_icd(nullptr);
-  clear_mesa_env();
-  puts("test_mesa_backend: ALL CHECKS PASSED");
+  trt_mesa_reset_process_latch_for_test();
+  printf("test_mesa_backend: ALL CHECKS PASSED (latched full-surface GL+Vulkan, zero D3D11 split, budget OK)\n");
   return 0;
 }

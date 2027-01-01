@@ -1439,10 +1439,19 @@ i32 TRT_GUEST_ABI trt_vkEnumerateInstanceLayerProperties(u32* pCount, vk_layer_p
   return VK_SUCCESS_V;
 }
 
-i32 TRT_GUEST_ABI trt_vkCreateInstance(const vk_instance_create_info* ci, const void*,
+i32 TRT_GUEST_ABI trt_vkCreateInstance(const vk_instance_create_info* ci, const void* alloc,
                                        void** pInstance) {
   if (!ci || !pInstance) return VK_ERROR_INITIALIZATION_FAILED_V;
   *pInstance = nullptr;
+  trt_mesa_vk_icd mesa_icd{};
+  if (trt_mesa_get_vk_icd(&mesa_icd)) {
+    using pfn_vkCreateInstance = i32 (TRT_GUEST_ABI*)(const vk_instance_create_info*, const void*, void**);
+    void* fn = mesa_icd.get_instance_proc_addr
+                   ? mesa_icd.get_instance_proc_addr(nullptr, "vkCreateInstance", mesa_icd.user)
+                   : nullptr;
+    if (!fn) return VK_ERROR_INITIALIZATION_FAILED_V;
+    return ((pfn_vkCreateInstance)fn)(ci, alloc, pInstance);
+  }
   // Validate against exactly what enumeration advertises: unknown layers
   // and extensions fail named instead of being silently accepted.
   if (ci->enabledLayerCount > 0) {
@@ -4365,12 +4374,16 @@ i32 TRT_GUEST_ABI trt_vkQueueSubmit2(void* q_v, u32 cnt, const vk_submit_info2* 
   return VK_SUCCESS_V;
 }
 
+void* TRT_GUEST_ABI trt_vkGetDeviceProcAddr(void* dev, const char* name);
 void* TRT_GUEST_ABI trt_vkGetInstanceProcAddr(void* inst, const char* name) {
   if (!name) return nullptr;
   trt_mesa_vk_icd icd{};
-  if (trt_mesa_get_vk_icd(&icd) && icd.get_instance_proc_addr) {
-    void* p = icd.get_instance_proc_addr(inst, name, icd.user);
-    if (p) return p;
+  if (trt_mesa_get_vk_icd(&icd)) {
+    if (strcmp(name, "vkGetInstanceProcAddr") == 0) return (void*)&trt_vkGetInstanceProcAddr;
+    if (strcmp(name, "vkGetDeviceProcAddr") == 0) return (void*)&trt_vkGetDeviceProcAddr;
+    return icd.get_instance_proc_addr
+               ? icd.get_instance_proc_addr(inst, name, icd.user)
+               : nullptr;
   }
   for (size_t i = 0; i < k_vk_proc_count; ++i) {
     if (strcmp(k_vk_procs[i].name, name) == 0) return k_vk_procs[i].fn;
@@ -4378,10 +4391,16 @@ void* TRT_GUEST_ABI trt_vkGetInstanceProcAddr(void* inst, const char* name) {
   return nullptr;
 }
 void* TRT_GUEST_ABI trt_vkGetDeviceProcAddr(void* dev, const char* name) {
+  if (!name) return nullptr;
   trt_mesa_vk_icd icd{};
-  if (trt_mesa_get_vk_icd(&icd) && icd.get_device_proc_addr) {
-    void* p = icd.get_device_proc_addr(dev, name, icd.user);
-    if (p) return p;
+  if (trt_mesa_get_vk_icd(&icd)) {
+    if (strcmp(name, "vkGetDeviceProcAddr") == 0) return (void*)&trt_vkGetDeviceProcAddr;
+    if (icd.get_device_proc_addr) {
+      return icd.get_device_proc_addr(dev, name, icd.user);
+    }
+    return icd.get_instance_proc_addr
+               ? icd.get_instance_proc_addr(nullptr, name, icd.user)
+               : nullptr;
   }
   return trt_vkGetInstanceProcAddr(nullptr, name);
 }

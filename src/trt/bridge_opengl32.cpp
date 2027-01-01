@@ -2141,9 +2141,9 @@ int TRT_GUEST_ABI trt_wglGetSwapIntervalEXT(void) {
 
 void* TRT_GUEST_ABI trt_wglGetProcAddress(const char* name) {
   trt_mesa_gl_icd icd{};
-  if (trt_mesa_get_gl_icd(&icd) && icd.get_proc_address) {
-    void* p = icd.get_proc_address(name, icd.user);
-    if (p) return p;
+  if (trt_mesa_get_gl_icd(&icd)) {
+    if (trt_mesa_is_wgl_wrapper_symbol(name)) return trt_gl_find_proc(name);
+    return icd.get_proc_address ? icd.get_proc_address(name, icd.user) : nullptr;
   }
   return trt_gl_find_proc(name);
 }
@@ -6299,6 +6299,15 @@ extern "C" {
 
 void* trt_gl_find_proc(const char* name) {
   if (!name || !name[0]) return nullptr;
+  if (trt_mesa_gl_active()) {
+    if (trt_mesa_is_wgl_wrapper_symbol(name)) {
+      for (const auto& proc : k_all_gl_procs) {
+        if (strcmp(proc.name, name) == 0) return proc.fn;
+      }
+      return nullptr;
+    }
+    return trt_mesa_gl_resolve_export(name);
+  }
   for (const auto& proc : k_all_gl_procs) {
     if (strcmp(proc.name, name) == 0) return proc.fn;
   }
@@ -6325,6 +6334,10 @@ int trt_gl_render_hooks_present(void) {
 }
 
 int trt_wgl_swap_buffers(void* hdc) {
+  trt_mesa_gl_icd icd{};
+  if (trt_mesa_get_gl_icd(&icd) && icd.swap_buffers) {
+    return icd.swap_buffers(hdc, icd.user);
+  }
   std::lock_guard<std::mutex> lk(g_gl_mu);
   if (wgl_ctx* c = cur_ctx()) {
     c->hdc = hdc ? hdc : c->hdc;

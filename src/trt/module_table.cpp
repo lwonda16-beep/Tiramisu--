@@ -9,6 +9,7 @@
 //   STUB    — exported, logs when called, returns 0: fail-visible, never
 //             fail-silent. Every STUB hit in a log is roadmap work.
 #include "trt.h"
+#include "mesa_backend.h"
 #include "apiset.h"
 #include "thunk.h"
 #include "images.h"
@@ -467,6 +468,24 @@ void* resolve_module_export(const char* module, const char* symbol,
   // Xbox UWP forwards some Win32 APIs via kernel32legacy.dll; route it onto
   // our handle-guarded kernel32 table so synthetic handles never leak to OS.
   module = canonical_core_module(module);
+  // Process-latched Mesa D3D12 full-surface routing: when Mesa is latched for
+  // OpenGL or Vulkan, route EVERY non-wrapper export directly to the Mesa ICD
+  // so no entry point (glClear, glDrawArrays, vkCreateInstance, ...) splits
+  // onto the D3D11 bridge.
+  if (!ordinal && symbol) {
+    if ((name_eq(module, "opengl32.dll") || name_eq(module, "opengl32")) &&
+        trt_mesa_gl_active()) {
+      if (!trt_mesa_is_wgl_wrapper_symbol(symbol)) {
+        return trt_mesa_gl_resolve_export(symbol);
+      }
+    }
+    if ((name_eq(module, "vulkan-1.dll") || name_eq(module, "vulkan-1")) &&
+        trt_mesa_vk_active()) {
+      if (!trt_mesa_is_vk_loader_symbol(symbol)) {
+        return trt_mesa_vk_resolve_export(symbol);
+      }
+    }
+  }
   // Intercept ucrtbase handle-adoption before OS ucrtbase passes synthetic
   // handles into kernelbase!GetFileType (STATUS_INVALID_HANDLE 0xc0000008).
   if (!ordinal && symbol && g_ucrt_open_osfhandle_fn &&
